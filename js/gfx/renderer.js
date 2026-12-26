@@ -14,6 +14,7 @@ export const hudFont = (spec) => { const k = spec?.hud?.font; return WEIGHT[k] ?
 /** 数字と判定の書体。画面のデザインと仕様で決まる。 */
 export const setNumFont = (f) => { NUM_FONT = f; };
 const RAD = Math.PI / 180, WHITE = [1, 1, 1];
+const UP = (a, b) => a - b;
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a || 1e-9), 0, 1); return t * t * (3 - 2 * t); };
 const P = [0, 0, 1], S2 = [0, 0], GQ = [0, 0, 0, 0];
 /** 横長の形。ノーツの幅いっぱいに描く。 */
@@ -157,9 +158,9 @@ export class Renderer {
   head(line, sty, x, w, v, al, o) {
     const st = this.st, kind = st.st.kind, l = sty.l, size = o.size, dim = o.dim || 1, c = o.hue ? hueRot(o.c || sty.c, o.hue) : o.c || sty.c, c2 = o.c ? o.c.map((q) => q * 0.62) : o.hue ? hueRot(sty.c2, o.hue) : sty.c2;
     const barLike = BARS.has(l.shape) || (l.shape === 'img' && !sty.img), round = l.shape === 'pill' ? 99 : l.round * 2;
-    let X, Y, W = 1, hw, hh, R = 0, rot = o.rot * RAD, sc = 1, x0 = 0, x1 = 0;
+    let X, Y, W = 1, hw, hh, R = 0, rot = o.rot * RAD, sc = 1, x0 = 0, x1 = 0, out = 0; // out: 円形の舞台で、外側を「上」とする角度
     if (kind === 'ring') {
-      const u = x + w / 2, a = (st.st.ringStart + (st.st.ringSweep * u) / st.st.lanes) * RAD; sc = st.scaleAt(v); R = st.ringR(v) + o.dy; X = R * Math.cos(a); Y = R * Math.sin(a);
+      const u = x + w / 2, a = (st.st.ringStart + (st.st.ringSweep * u) / st.st.lanes) * RAD; sc = st.scaleAt(v); R = st.ringR(v) + o.dy; X = R * Math.cos(a); Y = R * Math.sin(a); out = a + Math.PI / 2;
       hh = (st.noteH * l.h * size * sc) / 2 * (barLike ? 0.42 : 1); hw = barLike ? hh * 2 : hh; if (!barLike || o.rot) rot += a + Math.PI / 2;
       if (barLike) { this.sf = SURF[l.surf] || 0; this.set(SHAPE[l.shape] || SH.BOX, 0, hh * round, l.edge, l.glow, c, al * dim, c2); this.sf = 0; const g = 0.06, j = 0.07 * (this.lk.gap ?? 1); this.arc(line, x + g + (o.jl ? j : 0), x + w - g - (o.jr ? j : 0), R, hh, padOf(hh)); }
     } else if (kind === 'panel') { const p = st.cellPos(x); X = p[0] + o.dx; Y = p[1] + o.dy; hw = hh = (st.noteH * l.h * size) / 2; } else {
@@ -179,7 +180,7 @@ export class Renderer {
     if (al * dim < 0.12) return;
     if ((o.jl || o.jr) && kind === 'plane' && barLike && !rot && hw > hh * 1.1 && (this.lk.gap ?? 1) > 0) { const e = Math.max(1, hh * 0.13), y = hh * 0.8; for (const [on, xx] of [[o.jl, x0 + e * 2.4], [o.jr, x1 - e * 2.4]]) if (on) { this.set(SH.BOX, 0, e, 0, 0, WHITE, al * dim * 0.95); this.quadP(line, xx - e, xx + e, v, y, 1); } } // 隣り合う端に、ふちと同じ傾きの線を入れて、2つに見せる
     if (l.core !== 'none') this.core(line, l.core, X, Y, W, barLike && kind === 'ring' ? hh * 3 : hw, hh, rot, al * dim, c, barLike, l.coreS ?? 1, kind === 'plane' && barLike && !rot ? v : null);
-    if (l.icon !== 'none') this.icon(line, l.icon, X, Y, W, hw, hh, kind === 'ring' && !o.rot ? rot : 0, al * dim, c, o.dir, (l.iconS ?? 1) * this.mk);
+    if (l.icon !== 'none') this.icon(line, l.icon, X, Y, W, hw, hh, out, al * dim, c, o.dir, (l.iconS ?? 1) * this.mk * sc);
   }
   imgQuad(line, X, Y, W, hw, hh, rot, g) { const st = this.st, b = this.b; b.hx = hw; b.hy = hh; const rx = Math.cos(rot), ry = Math.sin(rot); for (let i = 0; i < 4; i++) { const u = i === 0 || i === 3 ? -hw : hw, v = i < 2 ? -hh : hh; st.loc(line, X + u * rx - v * ry, Y + u * ry + v * rx, W, P); b.v(P[0], P[1], P[2], u < 0 ? g.u0 : g.u1, v < 0 ? g.v0 : g.v1); } }
   /** 頭の中の印。pv は、奥行きのあるレーンで横長のノーツを描くときの位置(ふちと同じ傾きにする)。 */
@@ -191,10 +192,18 @@ export class Renderer {
       const t = Math.max(1, hh * 0.16); for (let i = 0; i < 3; i++) { this.set(SH.BOX, 0, 9, 0, 0, this.C[i], al); this.quadL(line, X, Y + (i - 1) * hh * 0.5, W, hw * 0.78, t, 1.5, rot); }
     }
   }
-  icon(line, k, X, Y, W, hw, hh, rot, al, c, dir, z = 1) {
-    if (z <= 0.01) return; const S = clamp(hw * 0.62, this.st.noteH * 0.5, this.st.noteH * 1.05) * z, an = k === 'flick', ang = (dir == null ? (k === 'down' ? 90 : -90) : dir) * RAD + rot, dx = Math.cos(ang), dy = Math.sin(ang), ph = an ? (this.time * 1.9) % 1 : 0.5, n = an ? 3 : 1, r = ang + Math.PI / 2;
-    const step = S * 0.62, base = (dir == null || an) ? hh * (Math.abs(dy) > 0.5 || rot ? 1.1 : 0) + S * 0.55 : 0, bx = X + (Math.abs(dy) > 0.5 || rot ? dx * base : dx * hw * 0.25), by = Y + (Math.abs(dy) > 0.5 || rot ? dy * base : -hh * 1.1 - S * 0.5);
-    for (let i = 0; i < n; i++) { const q = (i + ph) / n, a = an ? Math.sin(Math.PI * Math.min(1, q * 1.15)) : 1; if (a <= 0.02) continue; this.set(SH.CHEV, 0, 0, 0, 0, WHITE, al * a, c, al * a); this.quadL(line, bx + dx * (q - 0.3) * step * n * 0.8, by + dy * (q - 0.3) * step * n * 0.8, W, S * 0.9, S * 0.58, 1.5, r); }
+  /**
+   * 上の印(フリックの矢印など)。向きが変わっても、いつもノーツの真上に出す。矢印だけが、はじく向き(画面での向き)に回る。
+   * 横に流れるレーンの下半分では、となりのレーンに隠れないように、外側(下)へ出す。
+   * @param rot 円形の舞台で、ノーツの外側を「上」とするための角度  @param mid まん中に重ねて描く(マス型の舞台)
+   */
+  icon(line, k, X, Y, W, hw, hh, rot, al, c, dir, z = 1, mid = false) {
+    if (z <= 0.01) return; const st = this.st, S = clamp(hw * 0.62, st.noteH * 0.5, st.noteH * 1.05) * z, an = k === 'flick', n = an ? 3 : 1, ph = an ? (this.time * 1.9) % 1 : 0.5;
+    let ux = 0, uy = -1; if (rot) { ux = Math.sin(rot); uy = -Math.cos(rot); } else if (!st.vert && st.st.kind === 'plane') [ux, uy] = st.dirL(line, -90); // u: ノーツの「上」
+    let dx = ux, dy = uy; if (dir != null) [dx, dy] = st.dirL(line, dir); else if (k === 'down') { dx = -ux; dy = -uy; } // d: 矢印の向き
+    if (!st.vert && !rot && X * ux < -1) { ux = -ux; uy = -uy; }
+    const up = dx * ux + dy * uy, sd = Math.abs(dx * uy - dy * ux), tilt = Math.abs(up) * sd, rise = mid ? 0 : (st.vert || rot ? hh : hw) * 1.1 + S * (an ? 0.8 + 0.05 * Math.max(0, up) + 0.2 * Math.max(0, -up) + 0.4 * tilt : 0.65 + 0.15 * sd + 0.3 * tilt), len = S * 1.488, r = Math.atan2(dy, dx) + Math.PI / 2;
+    for (let i = 0; i < n; i++) { const q = (i + ph) / n, a = an ? Math.sin(Math.PI * Math.min(1, q * 1.15)) : 1, m = an ? (q - 0.5) * len : 0; if (a <= 0.02) continue; this.set(SH.CHEV, 0, 0, 0, 0, WHITE, al * a, c, al * a); this.quadL(line, X + ux * rise + dx * m, Y + uy * rise + dy * m, W, S * 0.9, S * 0.58, 1.5, r); }
   }
 
   /** 帯の色を時刻から求める関数。種類の色が変わらない間は使い回す。 */
@@ -209,22 +218,34 @@ export class Renderer {
     const narrow = l.w, fadeA = (v) => this.fade(v);
     const put = (t, pos, x, w) => {
       let v; const cx = x + w / 2 + o.dxu, hwu = (w / 2) * narrow; let ax, ay, aw, bx, by, bw, yl;
-      if (kind === 'plane') { v = (pos - nowPos) * k; const W = st.wv(v), Y = -(1 + st.k) * st.H * v; let X0 = st.xpx(cx - hwu), X1 = st.xpx(cx + hwu); const mn = 2.6 * W; if (X1 - X0 < mn) { const m = (X0 + X1) / 2; X0 = m - mn / 2; X1 = m + mn / 2; } st.loc(n.line, X0, Y, W, P); ax = P[0]; ay = P[1]; aw = P[2]; st.loc(n.line, X1, Y, W, P); bx = P[0]; by = P[1]; bw = P[2]; yl = pos * 600; } else if (kind === 'ring') { v = (pos - nowPos) * k; const r = st.ringR(v), an = (st.st.ringStart + (st.st.ringSweep * cx) / st.st.lanes) * RAD, h = st.noteH * 0.5 * narrow * st.scaleAt(v), X = r * Math.cos(an), Y = r * Math.sin(an), nx = -Math.sin(an) * h, ny = Math.cos(an) * h; st.loc(n.line, X + nx, Y + ny, 1, P); ax = P[0]; ay = P[1]; aw = P[2]; st.loc(n.line, X - nx, Y - ny, 1, P); bx = P[0]; by = P[1]; bw = P[2]; yl = r; } else return;
+      if (kind === 'plane') { v = st.fv((pos - nowPos) * k, n.layer); const W = st.wv(v), Y = -(1 + st.k) * st.H * v; let X0 = st.xpx(cx - hwu), X1 = st.xpx(cx + hwu); const mn = 2.6 * W; if (X1 - X0 < mn) { const m = (X0 + X1) / 2; X0 = m - mn / 2; X1 = m + mn / 2; } st.loc(n.line, X0, Y, W, P); ax = P[0]; ay = P[1]; aw = P[2]; st.loc(n.line, X1, Y, W, P); bx = P[0]; by = P[1]; bw = P[2]; yl = pos * 600; } else if (kind === 'ring') { v = st.fv((pos - nowPos) * k, n.layer); const r = st.ringR(v), an = (st.st.ringStart + (st.st.ringSweep * cx) / st.st.lanes) * RAD, h = st.noteH * 0.5 * narrow * st.scaleAt(v), X = r * Math.cos(an), Y = r * Math.sin(an), nx = -Math.sin(an) * h, ny = Math.cos(an) * h; st.loc(n.line, X + nx, Y + ny, 1, P); ax = P[0]; ay = P[1]; aw = P[2]; st.loc(n.line, X - nx, Y - ny, 1, P); bx = P[0]; by = P[1]; bw = P[2]; yl = r; } else return;
       let d1 = c1, d2 = c2; if (G) { G(t, GQ); const q = o.hue ? hueRot(GQ, o.hue) : GQ, z = l.alpha > 0.01 ? Math.min(1, GQ[3] / l.alpha) : 1; d1 = rgba(q[0], q[1], q[2], GQ[3] * ga); d2 = rgba(lerp(q[0], 1, 0.55), lerp(q[1], 1, 0.55), lerp(q[2], 1, 0.55), l.edge * z * ga); }
       const f = fadeA(v), ca = f < 1 ? this.fadeCol(d1, f) : d1, cb = f < 1 ? this.fadeCol(d2, f) : d2;
       if (have && Math.min(pv, v) < 1.02 && Math.max(pv, v) > -0.4) { b.v(lx, ly, lw, -1, py, this._pa, this._pb); b.v(rx, ry, rw, 1, py, this._pa, this._pb); b.v(bx, by, bw, 1, yl, ca, cb); b.v(ax, ay, aw, -1, yl, ca, cb); }
       have = true; pv = v; lx = ax; ly = ay; lw = aw; rx = bx; ry = by; rw = bw; py = yl; this._pa = ca; this._pb = cb;
     };
-    // 色が変わる帯は、途中の色も正しく出るように細かく区切る
-    const T = G?.colors ? (S[(m - 1) * 4] - S[0]) / 12 : 0, span = (t0, p0, x0, w0, t1, p1, x1, w1) => { const k = T > 0 ? Math.min(12, Math.ceil((t1 - t0) / T - 1e-6)) : 1; for (let j = 1; j < k; j++) { const u = j / k; put(t0 + (t1 - t0) * u, p0 + (p1 - p0) * u, x0 + (x1 - x0) * u, w0 + (w1 - w0) * u); } put(t1, p1, x1, w1); };
+    // 帯を区切る所。色が変わる帯は細かく。奥や手前で薄くなる所と、落ち方で道が曲がる所は、レーンの決まった位置で区切る(動いても、ちらつかない)
+    const T = G?.colors ? (S[(m - 1) * 4] - S[0]) / 12 : 0, cuts = this.cutsOf(n.layer), us = (this.us ||= []), span = (t0, p0, x0, w0, t1, p1, x1, w1) => {
+      const d0 = (p0 - nowPos) * k, D = (p1 - nowPos) * k - d0; us.length = 0;
+      if (T > 0) { const c = Math.min(12, Math.ceil((t1 - t0) / T - 1e-6)); for (let j = 1; j < c; j++) us.push(j / c); }
+      if (Math.abs(D) > 0.03) for (const c of x0 !== x1 || w0 !== w1 ? cuts.all : cuts.fade) { const u = (c - d0) / D; if (u > 1e-4 && u < 0.9999) us.push(u); }
+      if (us.length > 1) us.sort(UP); for (const u of us) put(t0 + (t1 - t0) * u, p0 + (p1 - p0) * u, x0 + (x1 - x0) * u, w0 + (w1 - w0) * u); put(t1, p1, x1, w1);
+    };
     const t = s.t; let i = 0;
     if (o.clip) { // 逆走: 判定線より手前と、区間の外は描かない
       const [lo, hi] = o.clip, q = o.k || 1, cut = (a, b, p) => a + (b - a) * p;
       for (let j = 0; j + 1 < m; j++) { const a = j * 4, b = a + 4, p0 = S[a + 1], p1 = S[b + 1], d = p1 - p0; let u0 = 0, u1 = 1; if (Math.abs(d) < 1e-9) { if (p0 < lo || p0 > hi) { have = false; continue; } } else { const ua = (lo - p0) / d, ub = (hi - p0) / d; u0 = Math.max(0, Math.min(ua, ub)); u1 = Math.min(1, Math.max(ua, ub)); } if (u1 < u0) { have = false; continue; } if (u0 > 0) have = false; const A = [cut(S[a], S[b], u0), cut(p0, p1, u0), cut(S[a + 2], S[b + 2], u0) * q, cut(S[a + 3], S[b + 3], u0) * q]; put(...A); span(...A, cut(S[a], S[b], u1), cut(p0, p1, u1), cut(S[a + 2], S[b + 2], u1) * q, cut(S[a + 3], S[b + 3], u1) * q); }
       return;
     }
-    let A = null; if (t > S[0] && !o.full) { sampleAt(S, t, S2); A = [t, nowPos, S2[0], S2[1]]; put(...A); while (i < m && S[i * 4] <= t) i++; }
-    for (; i < m; i++) { const j = i * 4; if (T > 0 && A) span(...A, S[j], S[j + 1], S[j + 2], S[j + 3]); else put(S[j], S[j + 1], S[j + 2], S[j + 3]); if (T > 0) A = [S[j], S[j + 1], S[j + 2], S[j + 3]]; }
+    let on = false, at = 0, ap = 0, ax = 0, aw = 0; if (t > S[0] && !o.full) { sampleAt(S, t, S2); on = true; at = t; ap = nowPos; ax = S2[0]; aw = S2[1]; put(at, ap, ax, aw); while (i < m && S[i * 4] <= t) i++; }
+    for (; i < m; i++) { const j = i * 4; if (on) span(at, ap, ax, aw, S[j], S[j + 1], S[j + 2], S[j + 3]); else put(S[j], S[j + 1], S[j + 2], S[j + 3]); on = true; at = S[j]; ap = S[j + 1]; ax = S[j + 2]; aw = S[j + 3]; }
+  }
+  /** 帯を区切る位置(線までの残り d)。fade=濃さが変わる所、all=落ち方で道が曲がるぶんも足したもの。 */
+  cutsOf(l) {
+    const st = this.st, F = st.F[l] || null, L = (st.cut ||= []); let C = L[l]; if (C && C.a === F?.a && C.b === F?.b && C.s === this.sudden && C.h === this.hidden) return C;
+    const V = [0.9, 1.02], q = 1 - this.sudden, h = this.hidden; if (q < 1) V.push(q - 0.05, q - 0.015, q + 0.02); if (h > 0) V.push(h - 0.03, h + 0.01, h + 0.05);
+    const fade = V.map((v) => st.fd(v, l)), all = fade.slice(); if (F) { const k = st.k; for (let i = 1; i < 20; i++) { const y = i / 20; all.push(st.fd(y / (1 + k - k * y), l)); } } // 画面で同じ間隔になるように刻む
+    return (L[l] = { a: F?.a, b: F?.b, s: this.sudden, h, fade, all });
   }
   fadeCol(c, f) { return ((c & 0xffffff) | (((c >>> 24) * f) << 24)) >>> 0; }
   fade(v) { let a = 1; if (v > 0.9) a = clamp((1.02 - v) / 0.12, 0, 1); if (this.sudden > 0) a *= 1 - smooth(1 - this.sudden - 0.05, 1 - this.sudden + 0.02, v); if (this.hidden > 0) a *= smooth(this.hidden - 0.03, this.hidden + 0.05, v); return a; }
@@ -238,9 +259,9 @@ export class Renderer {
     const bt = rt.timing.tick(Math.max(-60, t)) / 1920, ph = bt - Math.floor(bt), beat = t < -0.02 ? 0 : Math.exp(-ph * 4.2);
     this.sudden = clamp(ch.val('sudden', 0, t) + (s.opts.sudden || 0), 0, 1); this.hidden = clamp(ch.val('hidden', 0, t) + (s.opts.hidden || 0), 0, 1);
     const shake = ch.val('fx.shake', 0, t), split = Math.max(0, ch.val('fx.split', 0, t)), inv = clamp(this.paper ? 1 - ch.val('fx.invert', 0, t) : ch.val('fx.invert', 0, t), 0, 1), flash = clamp(ch.val('fx.flash', 0, t) + (s.all?.segs.length > 1 && s.opts.motion !== false ? flashAt(s.all, t) : 0), 0, 1), dim = clamp(ch.val('fx.dim', 0, t), 0, 1);
-    for (const x of L) x.stage.update(x.rt.chan, t, shake * (s.opts.motion === false ? 0 : 1));
+    for (const x of L) { x.stage.update(x.rt.chan, t, shake * (s.opts.motion === false ? 0 : 1)); x.stage.setFall(x.fall ?? x.rt.spec.speed.fall, x.rt.scrolls.length, x.rt.chan, t); }
     const mo = s.opts.motion !== false, own = s.opts.bgScene === 'user' && s.opts.bgUser, scn = own ? 'image' : s.opts.bgScene && s.opts.bgScene !== 'auto' && s.opts.bgScene !== 'user' ? s.opts.bgScene : lk.bg, auto = !own && scn === 'gate' && scn === lk.bg && s.opts.bgScene !== 'gate' ? s.opts.autoBg : null;
-    const B = { style: auto ? auto.scene : scn === 'print' ? 'shape' : scn, w, h, time: this.time * ch.val('bg.speed', 0, t) * (mo ? 1 : 0.15), bar: mo ? bt : bt * 0.12, beat: beat * (mo ? 1 : 0.25), energy: clamp((s.score?.combo || 0) / 100, 0, 1) * 0.6 + 0.4, colors: auto && lk.c1 === '#2f9bff' && lk.c2 === '#ff4f93' && !['c1', 'c2', 'c3'].some((k) => s.opts.colors?.[k]) ? auto.cols : this.C, vp: this.vanish(st), img: own ? own.src : scn === 'image' ? lk.bgImg : s.jacket, pose: own || null, q, bright: (own ? 1 : lk.bright * 1.25) * (s.opts.bg ?? 1) * ch.val('bg.bright', 0, t) * (1 - dim), hue: ch.val('bg.hue', 0, t) }; this.bg.render(B);
+    const B = { style: auto ? auto.scene : scn === 'print' ? 'shape' : scn, w, h, time: this.time * ch.val('bg.speed', 0, t) * (mo ? 1 : 0.15), bar: mo ? bt : bt * 0.12, beat: beat * (mo ? 1 : 0.25), energy: clamp((s.score?.combo || 0) / 100, 0, 1) * 0.6 + 0.4, colors: auto && lk.c1 === '#2f9bff' && lk.c2 === '#ff4f93' && !['c1', 'c2', 'c3'].some((k) => s.opts.colors?.[k]) ? auto.cols : this.C, vp: this.vanish(st), img: own ? own.src : scn === 'image' ? lk.bgImg : s.jacket, pose: own || null, q, fast: this.fast, bright: (own ? 1 : lk.bright * 1.25) * (s.opts.bg ?? 1) * ch.val('bg.bright', 0, t) * (1 - dim), hue: ch.val('bg.hue', 0, t) }; this.bg.render(B);
     const usePost = q >= 2 || (q >= 1 && split > 0.02);
     if (usePost) { this.post ||= new Post(gl); this.post.resize(this.cv.width, this.cv.height); this.post.bind(); } else { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.cv.width, this.cv.height); }
     this.bg.blit(B);
@@ -270,8 +291,8 @@ export class Renderer {
         if (st.st.div > 0 && lk.divA > 0) for (let j = st.st.div; j < n; j += st.st.div) rail(st.xpx(j), this.divC, lk.divA * al * vis, 0.6);
         if (lk.rail !== '#000000') { rail(-W2 - 3, this.C[0], 0.85 * al * vis, 1.1); rail(W2 + 3, this.C[1], 0.85 * al * vis, 1.1); rail(-W2, this.railC, 0.9 * al * vis, 1); rail(W2, this.railC, 0.9 * al * vis, 1); }
         if (lk.barline && s.opts.barline !== false) { // 小節線
-          const np = this.nowPos[0], bar = (v, a) => { this.set(SH.LINE, 0, 0.7, 0, 0, this.barC, a * al * vis * this.fade(v)); this.quadP(i, -W2, W2, v, 2.5, 0); }; let j = 0; const B = rt.bars; for (; j < B.length; j++) { const v = (B[j].pos[0] - np) / s.travel; if (v > 1 || v < vb) { if (v > 1 && rt.scrolls[0].simple) break; continue; } if (B[j].hideTo > t) continue; bar(v, 0.3); }
-          for (const g of rt.revs || []) if (t >= g.t0 && t < g.lay[0].t1) { const now = g.lay[0].b - (np - g.lay[0].p0); for (const q of g.bars) { const v = (q.pos[0] - now) / s.travel; if (v > 0 && v < 1) bar(v, 0.3 * g.alpha); } }
+          const np = this.nowPos[0], bar = (v, a) => { this.set(SH.LINE, 0, 0.7, 0, 0, this.barC, a * al * vis * this.fade(v)); this.quadP(i, -W2, W2, v, 2.5, 0); }; let j = 0; const B = rt.bars; for (; j < B.length; j++) { const v = st.fv((B[j].pos[0] - np) / s.travel); if (v > 1 || v < vb) { if (v > 1 && rt.scrolls[0].simple) break; continue; } if (B[j].hideTo > t) continue; bar(v, 0.3); }
+          for (const g of rt.revs || []) if (t >= g.t0 && t < g.lay[0].t1) { const now = g.lay[0].b - (np - g.lay[0].p0); for (const q of g.bars) { const v = st.fv((q.pos[0] - now) / s.travel); if (v > 0 && v < 1) bar(v, 0.3 * g.alpha); } }
         }
       } else if (kind === 'ring') {
         this.set(SH.CIRCLE, 0, 0, 0, 0, this.laneBg, la * al * 0.9); this.quadL(i, 0, 0, 1, st.rad, st.rad, 2);
@@ -323,8 +344,8 @@ export class Renderer {
     for (let i = low; i < N.length; i++) {
       const n = N[i], done = n.state === 2 || n.state === 3; if (done && (!n.long || n.state === 2 || t > n.t1 + 0.25) && !(n.state === 3 && t < n.hitT + 0.22)) continue;
       if (kind === 'scan') { if (n.t - t > page || n.t1 < t - 0.6) { if (n.t - t > page + 1) break; continue; } B[n.layer].push(n); n._v = n.t; continue; }
-      const k = n.spd / travel, v = (n.pos - np[n.layer]) * k; let v1 = v;
-      if (n.long) v1 = (n.pos1 - np[n.layer]) * k;
+      const k = n.spd / travel, v = st.fv((n.pos - np[n.layer]) * k, n.layer); let v1 = v;
+      if (n.long) v1 = st.fv((n.pos1 - np[n.layer]) * k, n.layer);
       if (kind === 'panel') { if (v > 1 || n.t1 < t - 0.4) continue; } else if (Math.min(v, v1) > far) { if (rt.simple) break; if (!(n.long && n.t < t && n.t1 > t)) continue; } else if (Math.max(v, v1) < -0.35 && !(n.long && n.t1 > t)) continue;
       if (n.hideTo > t) continue; // 逆走演出で見せている間は、もとのノーツを隠す
       n._v = v; B[n.layer].push(n);
@@ -348,7 +369,7 @@ export class Renderer {
     const { stage: st, rt, t, travel } = s, np = this.nowPos, kind = st.st.kind;
     for (const m of list) {
       const { a, b } = m; if (a.layer < a0 || a.layer >= b0) continue; if (!at && (a.t < t || a.state || b.state || a.hideTo > t)) continue;
-      const v = (a.pos - (at ? at(a.layer) : np[a.layer])) * (a.spd / travel); if (v > 1 || v < 0) { if (v > 1 && rt.simple && !at) break; continue; } if (a.spd !== b.spd) continue;
+      const v = st.fv((a.pos - (at ? at(a.layer) : np[a.layer])) * (a.spd / travel), a.layer); if (v > 1 || v < 0) { if (v > 1 && rt.simple && !at) break; continue; } if (a.spd !== b.spd) continue;
       const f = this.fade(v) * lay[a.layer].a * 0.75 * al0; this.set(SH.LINE, 0, 1.3, 0, 0, WHITE, f);
       if (kind === 'plane') this.quadP(a.line, st.xpx((a.x + a.w / 2) * kx), st.xpx((b.x + b.w / 2) * kx), v, 3, 0); else { let u0 = (a.x + a.w / 2) * kx, u1 = (b.x + b.w / 2) * kx; if (u1 - u0 > st.st.lanes / 2) { const q = u0 + st.st.lanes; u0 = u1; u1 = q; } this.arc(a.line, u0, u1, st.ringR(v), 3, 0); }
     }
@@ -367,7 +388,7 @@ export class Renderer {
     if (n.hty?.move) this.moved(n, n.hty, v, n.t - t, n.tick / 1920 - beat, beat, t, q);
     const o = { size: q.size, hue: L.hue, dx: q.dx, dy: q.dy, rot: q.rot, dir: this.dirOf(n.hd, n.dir), c: sty?.l.laneColor ? this.laneC[Math.floor(n.x)] : null, dim: 1, jl: n.jl, jr: n.jr }; let al = q.al;
     if (n.long) {
-      this.ends(n, own, s, L, o, al, (tt) => (this.posAt(s.rt, n, tt) - np[n.layer]) * (n.spd / travel), t);
+      this.ends(n, own, s, L, o, al, (tt) => st.fv((this.posAt(s.rt, n, tt) - np[n.layer]) * (n.spd / travel), n.layer), t);
       if (t >= n.t && t < n.t1 && kind !== 'scan') {
         if (!sty) return; if (n.holding || s.judge?.auto) { sampleAt(n.S, t, S2); this.head(n.line, n.state === 0 ? sty : own, S2[0] + L.x, S2[1], 0, L.a, { ...o, jl: 0, jr: 0, c: own.l.laneColor ? o.c || this.laneC[Math.floor(n.x)] : null, size: q.size * (1.05 + 0.08 * Math.sin(this.time * 30)) }); } else if (n.state === 0) this.head(n.line, sty, q.x, n.w, V, al, { ...o, dim: clamp(1 + v * 6, 0, 1) }); return;
       }
@@ -395,11 +416,11 @@ export class Renderer {
       for (let i = r.notes.length - 1; i >= 0; i--) { const n = r.notes[i], a = fade(n.layer), sty = this.styles.get(n.d.id), L = C.lay[n.layer]; if (!n.long || !sty || a < 0.01 || kind === 'panel') continue; const p = now(n.layer); this.body(n, sty, s2, p, L.a * a, { hue: L.hue, dxu: L.x, c: sty.l.laneColor ? this.laneC[Math.floor(n.x)] : null, clip: [Math.max(p, r.lay[n.layer].a), r.lay[n.layer].b], k: r.k }); }
       if (r.src.spec.look.sim && s.opts.sim !== false && kind !== 'panel') this.sims(s2, C.lay, 0, 1e9, r.sims, now, fade(0), r.k);
       for (let i = r.notes.length - 1; i >= 0; i--) {
-        const n = r.notes[i], a = fade(n.layer), own = this.styles.get(n.d.id), L = C.lay[n.layer]; if (!own || a < 0.01) continue; const p = now(n.layer), at = (tt) => { const q = r.src.scrolls[n.layer].pos(tt); return q > r.lay[n.layer].b + 1e-6 ? 9 : (q - p) * (n.spd / travel); }, v = at(n.t);
+        const n = r.notes[i], a = fade(n.layer), own = this.styles.get(n.d.id), L = C.lay[n.layer]; if (!own || a < 0.01) continue; const p = now(n.layer), at = (tt) => { const q = r.src.scrolls[n.layer].pos(tt); return q > r.lay[n.layer].b + 1e-6 ? 9 : st.fv((q - p) * (n.spd / travel), n.layer); }, v = at(n.t);
         const sty = !n.hty ? null : n.hty.def === n.d ? own : this.styles.get(n.hty.id), q = { x: n.x * r.k + L.x, dx: 0, dy: 0, size: L.s, rot: 0, al: L.a * a * this.fade(v) * smooth(-0.004, 0.02, v) };
         const o = { size: L.s, hue: L.hue, dx: 0, dy: 0, rot: 0, dir: this.dirOf(n.hd, n.dir), c: own.l.laneColor ? this.laneC[Math.floor(n.x)] : null, dim: 1, jl: n.jl, jr: n.jr };
         if (n.long) this.ends(n, own, s2, L, o, q.al, at, -Infinity, r.k, a * 0.9999); if (!sty || v < 0 || v > 1.02) continue; if (kind === 'panel') { this.panelNote({ ...n, state: 0, long: false }, own, s2, v, L.a * a, L.s); continue; }
-        if (n.hty.move) { this.moved(n, n.hty, v, v * travel, v * travel, C.beat, t, q); Object.assign(o, { size: q.size, dx: q.dx, dy: q.dy, rot: q.rot }); } this.head(n.line, sty, q.x, n.w * r.k, v, q.al, o);
+        if (n.hty.move) { const rest = st.fd(v, n.layer) * travel; this.moved(n, n.hty, v, rest, rest, C.beat, t, q); Object.assign(o, { size: q.size, dx: q.dx, dy: q.dy, rot: q.rot }); } this.head(n.line, sty, q.x, n.w * r.k, v, q.al, o);
       }
       if (r.src.spec !== main) this.setSpec(main);
     }
@@ -428,7 +449,7 @@ export class Renderer {
     if (n.long && t >= n.t) { const q = clamp((t - n.t) / (n.t1 - n.t), 0, 1), k = r * (1 - q); this.set(SH.BOX, 0, k * 0.2, 0.5, 0.4, n.holding ? WHITE : col, al * (n.holding ? 0.95 : 0.5), col); this.quadL(n.line, c[0], c[1], 1, k, k, 4); return; }
     if (n.long) { this.set(SH.BOX, 0, r * 0.18, 1, 0, col, al * 0.25); this.quadL(n.line, c[0], c[1], 1, r * 0.98, r * 0.98, 1); }
     const e = r * Math.max(0.02, p * p * 0.35 + p * 0.65) * Math.min(1.15, size); this.set(SH.BOX, 0, e * sty.l.round * 0.6, sty.l.edge, sty.l.glow * p, col, al, sty.c2); this.quadL(n.line, c[0], c[1], 1, e, e, padOf(e) * 0.4);
-    if (v < 0.35) { const g = r * (1 + Math.max(0, v) * 1.2); this.set(SH.BOX, 0, g * 0.18, 1, 0, WHITE, 0); }
+    if (sty.l.icon !== 'none') this.icon(n.line, sty.l.icon, c[0], c[1], 1, r * 0.8, r * 0.8, 0, al * clamp(p * 1.6, 0, 1), col, this.dirOf(n.hd, n.dir), (sty.l.iconS ?? 1) * this.mk, true);
   }
 
   // ---- 効果 ----
@@ -502,6 +523,7 @@ export class Renderer {
     if (s.progress != null) { const y = R.y + 1.5; this.set(SH.QUAD, 0, 0, 0, 0, WHITE, 0.16); this.quadS(R.x + R.w / 2, y, R.w / 2, 1.5); this.set(SH.QUAD, 0, 0, 0, 0, WHITE, 0.9); const pw = R.w * clamp(s.progress, 0, 1); if (pw > 0) this.quadS(R.x + pw / 2, y, pw / 2, 1.5); }
     if (s.banner) { const a = T - (this.bnT ??= T), k = Math.min(1, a / 0.16), px = Math.min(R.w * 0.105, 74 * big); this.set(SH.QUAD, 0, 0, 0, 0, [0, 0, 0], 0.55 * k); this.quadS(R.x + R.w / 2, R.y + R.h * 0.45, R.w / 2, px * 0.95 * k); this.plates(s.banner, R.x + R.w / 2, R.y + R.h * 0.45, px * (1.25 - 0.25 * k), 26 * (1 - k) + 1.5, { a: k, res: 64 }); } else this.bnT = null;
     if (s.label) this.text(s.label, right ? ex : ex, top + 56 * Math.min(1.25, big), 12, { align: al, a: 0.7, res: 24 });
+    if (o.showFps && this.fps && s.progress != null) { const b = V.block, x = b && b.w < this.css[0] * 0.6 && b.x < this.css[0] / 2 ? b.x + b.w + 12 : Math.max(R.x, sf.l) + 12, w = this.digits(this.fps, x, top + 9, 16, { align: 0, a: 0.9, res: 34 }); this.text('fps', x + w + 4, top + 10, 13, { align: 0, a: 0.7, res: 24 }); } // 動画のプレイヤーには重ねない
   }
   /** 今のソフラン位置を先に計算しておく。 */
   prepare(s) { for (const q of s.segs || [s]) q.np = q.rt.scrolls.map((c) => c.pos(s.t)); }

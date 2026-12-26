@@ -10,7 +10,7 @@ import { jacketUrl } from '../gfx/jacket.js';
 import { audio } from '../audio/engine.js';
 import { stretched } from '../audio/jobs.js';
 import { db } from '../core/storage.js';
-import { ENV, back, get, replace, saveScore, setting, songById, specById, speedOf, toast, useApp } from './store.js';
+import { ENV, back, fallSet, get, replace, saveScore, setting, songById, specById, speedOf, toast, useApp } from './store.js';
 import { Btn, Icon, Row, Slider, click, html, useEffect, useRef, useState, useWin } from './kit.js';
 import { G, clearClient, safeArea, setClient } from './gfx.js';
 import { userLook } from './paint.js';
@@ -25,9 +25,9 @@ export function ytRect(w, h, sf, pos) {
   if (h > w * 1.05) { const ww = Math.min(w, Math.max(200, h * 0.34) * (16 / 9)), hh = Math.max(200, (ww * 9) / 16); return { x: (w - ww) / 2, y: sf.t, w: ww, h: hh }; }
   const hh = clamp(h * 0.36, 200, 330), ww = clamp((hh * 16) / 9, 200, Math.max(200, w * 0.3)), x = pos === 'right' ? w - sf.r - ww : sf.l; return { x, y: sf.t, w: ww, h: Math.min(hh, Math.max(200, (ww * 9) / 16)) };
 }
-export const playOpts = (s, spec, extra = {}) => ({ ...s, speed: speedOf(spec), keys: s.keys[spec.id], autoBg: autoBg(), ...userLook(s), ...extra });
-/** 途中で変わる仕様の、速さとキー。 */
-export const perSpec = (spec) => ({ speed: speedOf(spec), keys: get().settings.keys[spec.id] });
+export const playOpts = (s, spec, extra = {}) => ({ ...s, speed: speedOf(spec), fall: fallSet(spec), keys: s.keys[spec.id], autoBg: autoBg(), ...userLook(s), ...extra });
+/** 途中で変わる仕様の、速さ・落ち方・キー。 */
+export const perSpec = (spec) => ({ speed: speedOf(spec), fall: fallSet(spec), keys: get().settings.keys[spec.id] });
 let wake = null;
 export async function keepAwake(on) { if (ENV.artifact) return; try { if (on) wake = await navigator.wakeLock?.request('screen'); else { await wake?.release(); wake = null; } } catch { /* 未対応 */ } }
 /** 全画面にするのは、PCで設定を入れたときだけ。スマホ・タブレットでは、端末の全画面の警告が出るので使わない。 */
@@ -74,7 +74,7 @@ export function PlayScreen({ route }) {
     });
     se.songStart = song.audio.start || 0; se.jacket = jacketUrl(song, 512); G.r.bg.ensure(o.bgScene !== 'auto' ? o.bgScene : spec.look.bg === 'gate' && o.autoBg ? o.autoBg.scene : spec.look.bg); G.r.bg.image(se.jacket); if (o.bgUser) G.r.bg.image(o.bgUser.src); se.recording = !route.auto && !route.test && !route.practice && !rp;
     const lay = () => { se.layout({ w: innerWidth, h: innerHeight, safe: R.current.sf, block: R.current.rect, touch: ENV.coarse }, { width: se.opts.laneWidth, judge: se.opts.judgeLine, tilt: se.opts.tilt }); const b = R.current.rect; G.cv.style.clipPath = b && b.w > innerWidth * 0.9 ? `inset(${b.y + b.h}px 0 0 0)` : ''; };
-    se.client = { frame: () => se.frame(), resize: () => { R.current.sf = safeArea(); lay(); } }; se.lay = lay; lay(); S.current = se; if (R.current.rate) se.rate = R.current.rate; setClient(se.client); se.renderer.reset(); if (window.__og) window.__og.session = se;
+    se.client = { running: () => se.state === 'playing', frame: (dt, x) => se.frame(x), resize: () => { R.current.sf = safeArea(); lay(); } }; se.lay = lay; lay(); S.current = se; if (R.current.rate) se.rate = R.current.rate; setClient(se.client); se.renderer.reset(); if (window.__og) window.__og.session = se;
     return se;
   }
   const stopAnim = () => { G.r.reset(); };

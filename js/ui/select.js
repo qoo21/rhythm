@@ -3,7 +3,8 @@ import { chartStats } from '../game/compile.js';
 import { DIFFS, normChart, normSong, specIds } from '../spec/model.js';
 import { audio } from '../audio/engine.js';
 import { jacketUrl } from '../gfx/jacket.js';
-import { ask, back, deleteSong, get, go, saveSong, set, setSpeed, setting, songById, specById, speedOf, toast, useApp } from './store.js';
+import { FallBox } from './fall.js';
+import { ask, back, deleteSong, fallSet, get, go, saveSong, set, setFall, setSpeed, setting, songById, specById, speedOf, toast, useApp } from './store.js';
 import { Btn, Color, Empty, Icon, Num, Row, Seg, Select, Sheet, Slider, Toggle, click, html, useEffect, useLayoutEffect, useRef, useState } from './kit.js';
 import { G } from './gfx.js';
 import { Jog, Star } from './home.js';
@@ -108,6 +109,7 @@ export function PlayOptions({ spec, song, chart, onClose, inPlay, style }) {
   const s = useApp((x) => x.settings), sp = speedOf(spec), ms = Math.round((spec.speed.base / sp) * 1000), set1 = (k) => (v) => setting({ [k]: v });
   return html`<${Sheet} style=${style} title="PLAY OPTIONS" onClose=${onClose}>
     <${Row} label="ノーツの速さ" hint=${`出てから線に届くまで ${ms}ミリ秒`}><${Slider} label="ノーツの速さ" value=${sp} min=${1} max=${Math.max(20, spec.speed.def * 2)} step=${0.1} onChange=${(v) => setSpeed(spec, v)} reset=${spec.speed.def} /><//>
+    <${FallBox} spec=${spec} value=${fallSet(spec)} base=${spec.speed.fall} ms=${ms} tilt=${s.tilt} onChange=${(v) => setFall(spec, v)} hint="線に届くまでの時間は変わりません" />
     ${inPlay ? null : html`<div class="sw3" style="padding:8px 0"><${Btn} icon="play" onClick=${() => { onClose(); stopPreview(); audio.unlock(); go('play', { song: song.id, chart: chart.id, auto: true }); }} title="自動で見る">AUTO<//><${Btn} icon="rewind" onClick=${() => { onClose(); stopPreview(); audio.unlock(); go('play', { song: song.id, chart: chart.id, practice: true }); }} title="速さを変えたり、同じ所をくり返したりして練習する">PRACTICE<//><${ReplayBtn} song=${song} chart=${chart} onClose=${onClose} /></div>`}
     <${Row} label="左右反転" hint=${inPlay ? 'RETRY で反映' : ''} cls="tight"><${Toggle} label="左右反転" value=${s.mirror} onChange=${set1('mirror')} /><//>
     ${spec.stage.snap >= 1 && spec.notes.some((n) => n.w === 1) ? html`<${Row} label="レーンの並べ替え" hint=${inPlay ? 'RETRY で反映' : ''} cls="tight"><${Seg} label="レーンの並べ替え" value=${s.random} onChange=${set1('random')} options=${[['none', 'なし'], ['random', 'ランダム']]} /><//>` : null}

@@ -11,7 +11,7 @@ import { autoKeys } from '../spec/model.js';
 import { Stage } from '../gfx/stage.js';
 import { audio, perf } from '../audio/engine.js';
 import { stretched, wavePeaks } from '../audio/jobs.js';
-import { ENV, ask, back, get, go, saveSong, saveSpec, setting, songById, specById, speedOf, toast, useApp } from '../ui/store.js';
+import { ENV, ask, back, fallSet, get, go, saveSong, saveSpec, setting, songById, specById, speedOf, toast, useApp } from '../ui/store.js';
 import { Btn, Icon, Select, Sheet, click, html, useEffect, useRef, useState } from '../ui/kit.js';
 import { G, clearClient, setClient } from '../ui/gfx.js';
 import { consentYT, makeSource, stopPreview } from '../ui/music.js';
@@ -39,7 +39,7 @@ class Preview {
     }
     if (!this.rt) return; const [w, h] = R.css; if (this.lay !== w + 'x' + h) { this.lay = w + 'x' + h; for (const q of this.segs) q.stage.layout({ w, h, safe: { t: 0, r: 0, b: 0, l: 0 }, touch: w < 520 }, {}); }
     const t = c.timing.sec(c.cursor); this.run = c.playing; if (this.last === null || t < this.last - 0.0001 || t > this.last + 0.3) { this.run = false; this.j.restart(t - 0.0005); if (this.last === null || Math.abs(t - this.last) > 0.3) R.reset(); } this.last = t; this.j.advance(t); this.j.updateHolds(t);
-    const st = get().settings, segs = pose(this.rt, this.segs, t); for (const q of segs) { q.travel = q.rt.spec.speed.base / speedOf(q.rt.spec); if (q.rt.spec.stage.kind === 'scan') q.scanY = scanY(this.rt.timing, q.rt.spec, t); }
+    const st = get().settings, segs = pose(this.rt, this.segs, t); for (const q of segs) { q.travel = q.rt.spec.speed.base / speedOf(q.rt.spec); q.fall = fallSet(q.rt.spec); if (q.rt.spec.stage.kind === 'scan') q.scanY = scanY(this.rt.timing, q.rt.spec, t); }
     const s = { segs, main: this.segs[mainSeg(this.rt, t)], all: this.rt, score: this.sc, t, dt, opts: { motion: st.motion, markS: st.markS, bg: st.bg, bgScene: st.bgScene, autoBg: autoBg(), ...userLook(st) }, touches: null, hud: false, paused: !c.playing }; R.prepare(s); R.game(s);
   }
   resize() { this.lay = null; }

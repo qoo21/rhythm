@@ -3,6 +3,7 @@
 // 座標: u=レーン(0〜lanes) / v=判定線からの距離(0=線, 1=出現位置) / h=線の手前側へ浮かせる量(px)
 // 出力は同次座標 (X,Y,W)。画面位置は (X/W, Y/W)。W を GPU に渡すので奥行きの補間が正しくなる。
 import { clamp, lerp, mod, TAU } from '../core/util.js';
+import { fallD, fallOf, fallV } from '../core/fall.js';
 
 const RAD = Math.PI / 180;
 const mul3 = (a, b) => [
@@ -18,7 +19,7 @@ const inv3 = (m) => {
 const FLOW = { down: [1, 0, 0, 1], up: [1, 0, 0, -1], left: [0, 1, -1, 0], right: [0, 1, 1, 0] }; // [Rx,Ry, Dx,Dy] D=手前方向
 
 export class Stage {
-  constructor(spec) { this.spec = spec; this.st = spec.stage; this.tr = null; this.mw = 1; this.setLines(null); this.edges(); this.layout({ w: 800, h: 450 }); }
+  constructor(spec) { this.spec = spec; this.st = spec.stage; this.tr = null; this.mw = 1; this.F = []; this.setLines(null); this.edges(); this.layout({ w: 800, h: 450 }); }
   setLines(chartLines) { this.lineDefs = chartLines || this.st.lines; this.M = this.lineDefs.map(() => [1, 0, 0, 0, 1, 0, 0, 0, 1]); this.I = this.M.slice(); this.alpha = this.lineDefs.map((l) => l.alpha); this.sc = this.lineDefs.map((l) => l.scale); }
   edges() {
     const { lanes, weights } = this.st;
@@ -136,6 +137,19 @@ export class Stage {
       this.I[i] = inv3(this.M[i]);
     }
   }
+
+  /**
+   * 落ち方(落ちてくる間の速さの変わり方)を決める。update のあとで、毎フレーム呼ぶ。
+   * @param R 画面での、線の近くの速さ÷出てきた所の速さ。null は標準  @param n レイヤーの数
+   */
+  setFall(R, n, chan, t) { const kd = this.st.kind, k = kd === 'plane' || kd === 'ring' ? this.k : 0, F = this.F; F.length = n; for (let i = 0; i < n; i++) F[i] = fallOf(R, chan ? chan.val('note.fall', i, t) : 0, k); }
+  /** 線までの残り d(出てきた所=1, 線=0。時間に比例) → レーンの上の位置 v。l はレイヤー。 */
+  fv(d, l = 0) { return fallV(this.F[l], d); }
+  /** fv の逆。 */
+  fd(v, l = 0) { return fallD(this.F[l], v); }
+
+  /** 画面での向き(度。右=0, 下=90)を、ラインに置いた座標での向き [x, y] に直す。レーンが横向きや逆さでも、矢印が画面で正しく向く。 */
+  dirL(line, deg) { const m = this.M[line], c = Math.cos(deg * RAD), s = Math.sin(deg * RAD), q = m[0] * m[4] - m[1] * m[3] || 1e-9, x = (m[4] * c - m[1] * s) / q, y = (m[0] * s - m[3] * c) / q, l = Math.hypot(x, y) || 1; return [x / l, y / l]; }
 
   /** ローカル(px, 線の上が原点) → 画面の同次座標 */
   loc(line, X, Y, W, o) { const m = this.M[line]; o[0] = m[0] * X + m[1] * Y + m[2] * W; o[1] = m[3] * X + m[4] * Y + m[5] * W; o[2] = m[6] * X + m[7] * Y + m[8] * W; return o; }

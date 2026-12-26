@@ -15,6 +15,8 @@ const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 /** 線が細かすぎるときに、見える間隔になる約数へ落とす。 */
 const thin = (snap, px, min) => { if (px / snap >= min) return snap; for (let d = Math.min(snap, Math.floor(px / min)); d > 1; d--) if (snap % d === 0) return d; return 1; };
 
+/** はじく向き(度)。ノーツごとの指定が無ければ、種類の向き。どこでもよいときは上。 */
+const dirDeg = (v, d) => (typeof v === 'number' ? v : { up: -90, down: 90, left: 180, right: 0 }[d] ?? -90);
 export class Timeline {
   constructor(cv, core, o) { this.cv = cv; this.c = core; this.o = o; this.ps = new Map(); this.act = null; this.hover = null; this.peaks = null; this.sp = core.spec; this.E = null; this.touch = o.touch; this.need = true; this.off = []; this.fr = []; this.bind(); this.un = core.on(() => { this.need = true; }); }
   dispose() { this.off.forEach((f) => f()); this.un(); }
@@ -112,8 +114,8 @@ export class Timeline {
       g.beginPath(); L.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); for (let i = R.length - 1; i >= 0; i--) g.lineTo(R[i][0], R[i][1]); g.closePath(); const G = hasGrad(n, d.look.body) ? this.gradFill(g, n, d.look.body, bc) : null; if (G) { g.globalAlpha = al; g.fillStyle = G[0]; } else { g.fillStyle = bc; g.globalAlpha = al * 0.4; } g.fill(); g.globalAlpha = al; g.strokeStyle = sel ? K.sel : G ? G[1] : bc; g.lineWidth = sel ? 2 : 1; g.stroke();
       const Z = c.endDef(n, true), last = n.p.length - 1; n.p.forEach((q, i) => {
         const y = this.y(q.t); if (i < last) { this.dot(g, this.at(n, i), q.k, y, nh, q.g?.c || fill); return; }
-        if (!Z.def || (Z.own && d.tail === 'none')) { this.none(g, q, y, nh, sel); return; } if (!Z.own) { this.headBar(g, q, y, nh * 0.86, Z.def, this.color({ ...n, x: q.x }, Z.def), dark, sel, null); return; }
-        this.bar(g, q.x, q.w, y, nh * 0.72, d.tail === 'flick' ? '#ff4f93' : fill, dark, sel); if (d.tail === 'flick') this.arrow(g, this.x(q.x + q.w / 2), y - nh * 0.9, -90, '#ff4f93');
+        if (!Z.def || (Z.own && d.tail === 'none')) { this.none(g, q, y, nh, sel); return; } if (!Z.own) { this.headBar(g, q, y, nh * 0.86, Z.def, this.color({ ...n, x: q.x }, Z.def), dark, sel, n.v?.dir); return; }
+        this.bar(g, q.x, q.w, y, nh * 0.72, d.tail === 'flick' ? '#ff4f93' : fill, dark, sel); if (d.tail === 'flick') this.arrow(g, this.x(q.x + q.w / 2), y - nh * 0.95, dirDeg(n.v?.dir, d.tailDir), '#ff4f93');
       });
     }
     const y = this.y(n.t), H = n.p ? c.endDef(n, false) : { def: d, own: true };
@@ -125,7 +127,7 @@ export class Timeline {
   /** ノーツの頭。取り方がわかる印を付ける。 */
   headBar(g, q, y, nh, d, fill, dark, sel, dir) {
     const cx = this.x(q.x + q.w / 2); this.bar(g, q.x, q.w, y, nh * (d.trig === 'touch' ? 0.62 : 1), fill, dark, sel, d.look.color2);
-    if (d.trig === 'flick') this.arrow(g, cx, y - nh * 1.05, typeof dir === 'number' ? dir : { up: -90, down: 90, left: 180, right: 0 }[d.dir] ?? -90, fill); else if (d.trig === 'avoid') { g.strokeStyle = '#fff'; g.lineWidth = 2; const r = nh * 0.3; g.beginPath(); g.moveTo(cx - r, y - r); g.lineTo(cx + r, y + r); g.moveTo(cx + r, y - r); g.lineTo(cx - r, y + r); g.stroke(); } else if (d.trig === 'release') this.arrow(g, cx, y - nh * 0.9, -90, '#fff');
+    if (d.trig === 'flick') this.arrow(g, cx, y - nh * 1.05, dirDeg(dir, d.dir), fill); else if (d.trig === 'avoid') { g.strokeStyle = '#fff'; g.lineWidth = 2; const r = nh * 0.3; g.beginPath(); g.moveTo(cx - r, y - r); g.lineTo(cx + r, y + r); g.moveTo(cx + r, y - r); g.lineTo(cx - r, y + r); g.stroke(); } else if (d.trig === 'release') this.arrow(g, cx, y - nh * 0.9, -90, '#fff');
   }
   /** 始点・終点が「なし」の所。つかめるように、点線だけ見せる。 */
   none(g, q, y, nh, sel) { const a = this.x(q.x), b = this.x(q.x + q.w), m = (a + b) / 2, W = Math.max(10, b - a); g.strokeStyle = sel ? this.K.sel : '#fff'; g.lineWidth = sel ? 2.2 : 1.4; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(m - W / 2, y); g.lineTo(m + W / 2, y); g.stroke(); g.setLineDash([]); void nh; }

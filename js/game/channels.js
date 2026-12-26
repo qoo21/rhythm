@@ -8,6 +8,7 @@ import { EVENT_VARS } from '../spec/model.js';
 export const TARGETS = {
   scroll: { name: 'ノーツの速さ(倍率)', group: '流れ', scope: 'layer', base: 1 },
   jump: { name: 'ノーツの位置を飛ばす(拍)', group: '流れ', scope: 'layer', base: 0, point: true },
+  'note.fall': { name: '落ち方(1ごとに、線の近くの速さが2倍)', group: '流れ', scope: 'layer', base: 0 },
   'note.alpha': { name: 'ノーツの濃さ', group: 'ノーツ', scope: 'layer', base: 1 },
   'note.size': { name: 'ノーツの厚み', group: 'ノーツ', scope: 'layer', base: 1 },
   'note.x': { name: 'ノーツの横ずれ(レーン数)', group: 'ノーツ', scope: 'layer', base: 0 },

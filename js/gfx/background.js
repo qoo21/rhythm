@@ -51,11 +51,12 @@ export class Background {
     }); return true;
   }
   /** o: {style, w, h(px, CSS), time, beat, bar, energy, colors[3], vp[x,y], img, q(画質0〜2)} 画面に出す前に呼ぶ。
-   *  画質0〜1では、1枚を2〜3コマに分けて描く。ノーツの動きに使う時間を、背景に取られないようにするため。 */
+   *  画質0〜1では、1枚を2〜3コマに分けて描く。ノーツの動きに使う時間を、背景に取られないようにするため。
+   *  fast(1秒に120回描くとき)は、さらに倍に分ける。背景は、60回のときと同じ速さで描きかえれば足りる。 */
   render(o) {
     const gl = this.gl, S = SCENES[o.style], P = S && this.ensure(o.style); this.kind = o.style === 'image' ? 'image' : P ? 'scene' : 'none'; if (!P) return;
     const cap = [230e3, 420e3, 950e3][o.q ?? 1], k = Math.min(S[1] * (o.q === 0 ? 0.6 : o.q === 1 ? 0.95 : 1.15), Math.sqrt(cap / Math.max(1, o.w * o.h))), w = Math.max(16, Math.round(o.w * k)), h = Math.max(16, Math.round(o.h * k)), u = P.u;
-    const fresh = this.target(w, h) || this.style !== o.style, n = fresh ? 1 : [3, 2, 1][o.q ?? 1]; if (fresh || this.step >= n) this.step = 0; this.style = o.style; if (this.step === 0) this.job = o; const j = this.job, y0 = Math.round((h * this.step) / n), y1 = Math.round((h * (this.step + 1)) / n);
+    const fresh = this.target(w, h) || this.style !== o.style, n = fresh ? 1 : [3, 2, 1][o.q ?? 1] * (o.fast ? 2 : 1); if (fresh || this.step >= n) this.step = 0; this.style = o.style; if (this.step === 0) this.job = o; const j = this.job, y0 = Math.round((h * this.step) / n), y1 = Math.round((h * (this.step + 1)) / n);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.buf[1 - this.front].fb); gl.viewport(0, 0, w, h); gl.disable(gl.BLEND); gl.useProgram(P.p); gl.bindVertexArray(this.vao); if (n > 1) { gl.enable(gl.SCISSOR_TEST); gl.scissor(0, y0, w, y1 - y0); }
     gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uT, j.time % 3600); gl.uniform1f(u.uBeat, j.beat || 0); gl.uniform1f(u.uBar, j.bar || 0); gl.uniform1f(u.uEn, j.energy ?? 0.5); const v = j.vp || [j.w / 2, j.h * 0.4]; gl.uniform2f(u.uV, clamp((v[0] - j.w / 2) / j.h, -2, 2), clamp((j.h / 2 - v[1]) / j.h, -0.5, 0.5));
     const c = []; for (const q of j.colors) c.push(...(Array.isArray(q) ? q : hexRgb(q))); gl.uniform3fv(u.uC, c);

@@ -32,7 +32,7 @@ export class PlaySession {
   get startSec() { return this.from ?? this.songStart ?? 0; }
   /** 速さ・補正など、プレイ中に変えられる設定を入れ直す。 */
   setOpts(o) {
-    this.opts = o; this.segs.forEach((q, i) => { const sp = q.rt.spec, v = i === 0 || sp === this.spec ? o.speed : this.per?.(sp)?.speed; q.travel = sp.speed.base / clamp(v || sp.speed.def, 0.3, 60); });
+    this.opts = o; this.segs.forEach((q, i) => { const sp = q.rt.spec, own = i === 0 || sp === this.spec ? o : this.per?.(sp); q.travel = sp.speed.base / clamp(own?.speed || sp.speed.def, 0.3, 60); q.fall = own?.fall ?? null; });
     this.jOff = (o.judgeOffset || 0) / 1000; this.vOff = (o.visualOffset || 0) / 1000; this.sOff = (this.source.latencyKind === 'youtube' ? o.youtubeOffset || 0 : o.audioOffset || 0) / 1000;
   }
   /** 画面の大きさに合わせて、すべての舞台を並べ直す。 */
@@ -127,9 +127,10 @@ export class PlaySession {
   fail() { if (this.ended) return; this.ended = true; this.source.pause(); audio.stopScheduled(); this.input && (this.input.enabled = false); this.cb.onFail?.(this.score.result()); }
 
   // ---- 毎フレーム ----
-  frame() {
+  /** x: このコマの時刻(秒)。描く側が、間隔をそろえて渡す(pace.js)。 */
+  frame(x = perf()) {
     if (this.dead) return;
-    const x = perf(), dt = clamp(x - this.last, 0, 0.1); this.last = x; audio.tick(); this.source.poll(); this.input?.poll();
+    const dt = clamp(x - this.last, 0, 0.1); this.last = x; audio.tick(); this.source.poll(); this.input?.poll();
     if (this.virt && !this.virt.played && x >= this.virt.x0 + (this.virt.go - this.virt.t0) / this.rate - 0.12) { this.virt.played = true; this.source.play(this.virt.go); }
     const run = this.state === 'playing'; let t = run ? this.timeAt(x) : (this.pausedAt ?? this.lastT + this.off ?? 0) - this.off; if (!Number.isFinite(t)) t = this.startSec - this.off;
     if (run) {

@@ -1,6 +1,7 @@
 // 音ゲー仕様(Spec)のデータ定義。ここにある既定値に、保存された差分を重ねて使う。
 import { clamp, clone, isNum, merge, uid } from '../core/util.js';
 import { normG } from '../core/grad.js';
+import { normFall } from '../core/fall.js';
 
 export const SPEC_V = 1;
 export const COLORS = { c: '#00b4f0', m: '#ff2e93', y: '#ffe500', g: '#1fd67a', r: '#ff3b1f', b: '#5a4bff', k: '#000000', w: '#ffffff' };
@@ -64,7 +65,7 @@ export const D_SPEC = {
     lane: '#050814', laneA: 0.8, divA: 0.16, rail: '#ffffff', line: '#ffffff', lineStyle: 'bar', beam: 0.6, sim: true, barline: true, marks: true, gap: 1,
   },
   hud: { comboX: 0.5, comboY: 0.36, comboS: 1, judgeX: 0.5, judgeY: 0.6, judgeS: 1, judgeAt: 'fixed', score: true, life: true, fastSlow: true, font: 'auto', judgeFx: 'pop' },
-  speed: { def: 10, base: 5, bpm: false },
+  speed: { def: 10, base: 5, bpm: false, fall: null }, // fall: 落ち方。null=標準(fall.js)
   keys: [], keyFlick: true,
   sounds: [], rules: '',
 };
@@ -172,7 +173,7 @@ export function normSpec(s) {
   r.look.bgImg = dataUrl(r.look.bgImg, 'image'); r.look.bright = num(r.look.bright, 0.5, 0, 2); r.look.gap = num(r.look.gap, 1, 0, 6); r.rules = str(r.rules, '', 60000);
   r.sounds = (Array.isArray(r.sounds) ? r.sounds : []).slice(0, 40).map((s2) => ({ id: str(s2.id, uid('snd'), 40), name: str(s2.name, '音', 40), data: dataUrl(s2.data, 'audio') })).filter((s2) => s2.data);
   r.keys = Array.isArray(r.keys) ? r.keys.slice(0, st.lanes).map((k) => (Array.isArray(k) ? k : [k]).filter((c) => typeof c === 'string').map((c) => c.slice(0, 24)).slice(0, 6)) : [];
-  r.speed.def = num(r.speed.def, 10, 0.5, 40); r.speed.base = num(r.speed.base, 5, 0.1, 60);
+  r.speed.def = num(r.speed.def, 10, 0.5, 40); r.speed.base = num(r.speed.base, 5, 0.1, 60); r.speed.fall = normFall(r.speed.fall);
   return r;
 }
 

@@ -14,6 +14,8 @@ import { REV_EV, RevEvent, SPEC_EV, SpecEvent, endOptions } from './extra.js';
 import { Counts, ResultList, showResult } from '../rules/editor.js';
 import { label } from './timeline.js';
 import { GradBox } from './gradui.js';
+import { TARGETS } from '../game/channels.js';
+import { EaseView } from '../ui/fall.js';
 
 export function useCore(c) { const [, f] = useState(0); useLayoutEffect(() => c.on(() => f((n) => n + 1)), [c]); return c; }
 const same = (a, f) => { const v = f(a[0]); return a.every((x) => JSON.stringify(f(x)) === JSON.stringify(v)) ? v : undefined; };
@@ -45,12 +47,20 @@ export function EventInspector({ core }) {
     <${Row} label="位置">${typeof e.i === 'string' && e.t === 0 ? html`<b>曲の先頭</b>` : html`<${TickField} core=${core} t=${e.t} label="位置" onChange=${(t) => core.patchEvent(e.i, { t: Math.max(0, t) }, 'evt')} />`}<//>
     ${e.k === BPM ? html`<${Row} label="BPM"><${Num} label="BPM" value=${e.v.bpm} min=${1} max=${9999} step=${1} onChange=${(v) => core.patchEvent(e.i, { bpm: v }, 'bpm')} /><//>` : e.k === SIG ? html`<${Row} label="拍子"><${Num} label="分子" w="70px" value=${e.v.n} min=${1} max=${64} onChange=${(v) => core.patchEvent(e.i, { n: Math.round(v) })} /> / <${Select} label="分母" value=${e.v.d} options=${[1, 2, 4, 8, 16, 32].map((x) => [x, String(x)])} onChange=${(v) => core.patchEvent(e.i, { d: v })} /><//>` : d ? html`
     ${d.text ? html`<${Row} label="文字"><${Text} label="文字" value=${e.v.text || ''} max=${120} onChange=${(v) => core.patchEvent(e.i, { v: { text: v } }, 'txt')} /><//>` : null}
-    ${d.params.map((p) => html`<${Row} key=${p.id} label=${p.name}><${Slider} label=${p.name} value=${typeof e.v[p.id] === 'number' ? e.v[p.id] : p.def} min=${p.min} max=${p.max} step=${p.step} onChange=${pv(p.id)} reset=${p.def} /><//>`)}
-    <${Row} label="長さ" hint=${d.mode === 'set' ? '0なら一瞬で切り替わります' : 'この間だけ効きます'}><${Num} label="長さ" value=${fix(e.l / TPB, 4)} min=${0} max=${1024} step=${0.25} unit="拍" onChange=${(v) => core.patchEvent(e.i, { l: Math.round(v * TPB) }, 'len')} /><//>
-    ${e.l ? html`<${Row} label="変わり方"><${Select} label="変わり方" value=${e.e || d.ease} options=${EASE_LIST} onChange=${(v) => core.patchEvent(e.i, { e: v })} /><//>` : null}
+    ${d.params.map((p) => html`<${Row} key=${p.id} label=${p.name} hint=${d.outs.some((o) => o.target === 'note.fall' && o.expr.trim() === p.id) ? '0で、ふつう。増やすと線の近くで急に速く、減らすと一定に近づき、もっと減らすとだんだん遅くなります' : ''}><${Slider} label=${p.name} value=${typeof e.v[p.id] === 'number' ? e.v[p.id] : p.def} min=${p.min} max=${p.max} step=${p.step} onChange=${pv(p.id)} reset=${p.def} /><//>`)}
+    ${d.mode === 'set' && d.params.length ? html`<${EvChange} core=${core} e=${e} d=${d} />` : html`<${Row} label="長さ" hint="この間だけ効きます"><${Num} label="長さ" value=${fix(e.l / TPB, 4)} min=${0} max=${1024} step=${0.25} unit="拍" onChange=${(v) => core.patchEvent(e.i, { l: Math.round(v * TPB) }, 'len')} /><//>${e.l ? html`<${Row} label="変わり方"><${Select} label="変わり方" value=${e.e || d.ease} options=${EASE_LIST} onChange=${(v) => core.patchEvent(e.i, { e: v })} /><//>` : null}`}
     ${core.chart.layers.length > 1 && d.outs.some((o) => /^(scroll|jump|note\.)/.test(o.target)) ? html`<${Row} label="効くレイヤー"><${Select} label="効くレイヤー" value=${e.y} options=${[[-1, '全部'], ...core.chart.layers.map((l, i) => [i, l.name])]} onChange=${(v) => core.patchEvent(e.i, { y: v })} /><//>` : null}
     ${core.lines.length > 1 && d.outs.some((o) => o.target.startsWith('line.')) ? html`<${Row} label="効くライン"><${Select} label="効くライン" value=${e.n} options=${[[-1, '全部'], ...core.lines.map((l, i) => [i, l.name])]} onChange=${(v) => core.patchEvent(e.i, { n: v })} /><//>` : null}` : html`<p>この仕様に無い演出です。</p>`}` : null}
     <p><${Btn} cls="sm" icon="trash" onClick=${() => core.removeSel()}>消す<//></p></div>`;
+}
+
+/** 値が切り替わる演出(ソフランなど)の、変わり方。一瞬で変えるか、時間をかけて変えるかを選ぶと、下のグラフがその形になる。 */
+function EvChange({ core, e, d }) {
+  const p = d.params[0], v = (x) => (typeof x?.v[p.id] === 'number' ? x.v[p.id] : p.def), prev = core.allEvents().filter((x) => x.k === e.k && x.i !== e.i && (x.t < e.t || (x.t === e.t && x.i < e.i)) && (x.y === e.y || x.y < 0 || e.y < 0) && (x.n === e.n || x.n < 0 || e.n < 0)).sort((a, b) => a.t - b.t).pop(), out = d.outs.find((o) => o.expr.trim() === p.id), base = TARGETS[out?.target]?.base ?? 0, now = e.l ? e.e || d.ease : 'now';
+  const pick = (k) => core.patchEvent(e.i, k === 'now' ? { l: 0 } : { e: k, ...(e.l ? {} : { l: TPB }) });
+  return html`<${Row} label="変わり方" hint=${e.l ? '置いた所から、下の長さをかけて変わります' : '置いた所で、一瞬で切り替わります'}><${Select} label="変わり方" value=${now} options=${[['now', '一瞬で'], ...EASE_LIST.filter(([k]) => k !== 'jump' && k !== 'hold')]} onChange=${pick} /><//>
+    ${e.l ? html`<${Row} label="変わり終わるまで"><${Num} label="変わり終わるまでの長さ" value=${fix(e.l / TPB, 4)} min=${0} max=${1024} step=${0.25} unit="拍" onChange=${(x) => core.patchEvent(e.i, { l: Math.round(x * TPB) }, 'len')} /><//>` : null}
+    ${out ? html`<${EaseView} from=${prev ? v(prev) : base} to=${v(e)} len=${e.l / TPB} e=${e.l ? e.e || d.ease : 'linear'} unit=${out.op === 'mul' ? '倍' : ''} />` : null}`;
 }
 
 /** 演出を選ぶ一覧。 */

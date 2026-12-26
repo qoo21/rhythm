@@ -12,6 +12,7 @@ export const EVENT_LIB = [
   { id: 'stop', name: '停止', color: C.r, mode: 'pulse', len: 1, params: [], outs: [out('scroll', 'mul', '0')], hint: '長さの分だけノーツが止まる' },
   { id: 'jump', name: 'ワープ', color: C.b, mode: 'set', params: [P('v', '飛ばす拍', 1, -16, 16, 0.25)], outs: [out('jump', 'add', 'v')], hint: 'ノーツの位置を一瞬で進める・戻す' },
   { id: 'wave', name: '速さの波', color: C.m, mode: 'pulse', len: 4, params: [P('a', '強さ', 0.6, 0, 3), P('n', '1往復の拍', 1, 0.125, 16, 0.125)], outs: [out('scroll', 'mul', '1+a*sin(b*tau/n)')], hint: '速くなったり遅くなったりを繰り返す' },
+  { id: 'fall', name: '落ち方(加速・減速)', color: C.m, mode: 'set', len: 1, ease: 'inout', params: [P('v', '線の近くの速さ', 3, -10, 6, 0.25)], outs: [out('note.fall', 'add', 'v')], hint: '落ちてくる途中の速さの変わり方。0=ふつう、プラス=線の近くで速く、マイナス=だんだん遅く' },
   { id: 'move', name: 'ラインの移動', color: C.c, mode: 'set', len: 1, ease: 'inout', params: [P('x', '横', 0, -1, 1), P('y', '縦', 0, -1, 1)], outs: [out('line.x', 'add', 'x'), out('line.y', 'add', 'y')], hint: '判定ラインごと動かす(画面の幅・高さが1)' },
   { id: 'spin', name: 'ラインの回転', color: C.c, mode: 'set', len: 1, ease: 'inout', params: [P('v', '角度', 0, -720, 720, 1)], outs: [out('line.rot', 'add', 'v')] },
   { id: 'lineA', name: 'ラインの濃さ', color: C.c, mode: 'set', len: 0.5, params: [P('v', '濃さ', 1, 0, 1)], outs: [out('line.alpha', 'mul', 'v')] },
@@ -38,7 +39,7 @@ export const EVENT_LIB = [
   { id: 'jwin', name: '判定幅を変える', color: C.r, mode: 'set', params: [P('v', '倍率', 1, 0.2, 3)], outs: [out('judge.win', 'mul', 'v')] },
 ];
 const ev = (...ids) => ids.map((id) => { const { hint, ...e } = EVENT_LIB.find((x) => x.id === id); return clone(e); });
-const STD = ['scroll', 'stop', 'jump', 'wave', 'kick', 'zoom', 'roll', 'swing', 'tilt', 'move', 'spin', 'shake', 'flash', 'invert', 'split', 'dim', 'fade', 'hue', 'cover', 'under', 'laneA', 'laneW', 'bg', 'text'];
+const STD = ['scroll', 'stop', 'jump', 'wave', 'fall', 'kick', 'zoom', 'roll', 'swing', 'tilt', 'move', 'spin', 'shake', 'flash', 'invert', 'split', 'dim', 'fade', 'hue', 'cover', 'under', 'laneA', 'laneW', 'bg', 'text'];
 
 /** ノーツの見本。仕様エディタの「見本から追加」に出す。 */
 export const NOTE_LIB = [
@@ -90,7 +91,7 @@ const RAW = [
     stage: { kind: 'plane', lanes: 4, snap: 1, div: 1, persp: 0, width: 0.52, widthP: 0.94, ratio: 0.62, len: 1, judgeY: 0.84, noteH: 0.085, colors: ['#2fa8ff', '#ffffff', '#ffffff', '#2fa8ff'] },
     judge: { area: 0.35, pick: 'combo' },
     notes: [nt('tap', { w: 1, fx: 'square', look: { laneColor: true, round: 0.2 } }), nt('hold', { w: 1, tailWin: 2, look: { laneColor: true, body: { style: 'flat', alpha: 0.5 } } }), nt('trace', { w: 1 }), nt('mine', { w: 1 })],
-    events: ev('scroll', 'stop', 'jump', 'wave', 'kick', 'move', 'spin', 'shake', 'flash', 'invert', 'split', 'cover', 'under', 'fade', 'bg', 'text'),
+    events: ev('scroll', 'stop', 'jump', 'wave', 'fall', 'kick', 'move', 'spin', 'shake', 'flash', 'invert', 'split', 'cover', 'under', 'fade', 'bg', 'text'),
     keys: [['KeyD'], ['KeyF'], ['KeyJ'], ['KeyK']], speed: { def: 9 }, look: { bg: 'eq', bright: 0.5 },
   },
   {
@@ -101,7 +102,7 @@ const RAW = [
       { id: 'good', name: 'GOOD', color: '#35d6ff', early: 105, late: 105, score: 0.25, combo: true, life: 0.1 }, { id: 'bad', name: 'BAD', color: '#ff4fa8', early: 150, late: 150, score: 0, combo: false, life: -2 }, { id: 'miss', name: 'POOR', color: '#8a8f99', early: 0, late: 0, score: 0, combo: false, life: -5 }] },
     life: { on: true, max: 100, init: 22, clear: 80, dead: 'recover' },
     notes: [nt('tap', { id: 'tap', name: '鍵盤', w: 1, se: 'key', fx: 'pillar', look: { laneColor: true, round: 0.1, core: 'none', edge: 0.5 } }), nt('hold', { name: 'チャージ', w: 1, se: 'key', seTail: 'none', tailWin: 1.5, look: { laneColor: true, core: 'none', round: 0.1, body: { alpha: 0.7, w: 0.86 } } }), nt('mine', { w: 1 })],
-    events: ev('scroll', 'stop', 'jump', 'wave', 'cover', 'under', 'flash', 'text'),
+    events: ev('scroll', 'stop', 'jump', 'wave', 'fall', 'cover', 'under', 'flash', 'text'),
     keys: [['ShiftLeft', 'KeyA'], ['KeyZ'], ['KeyS'], ['KeyX'], ['KeyD'], ['KeyC'], ['KeyF'], ['KeyV']], speed: { def: 9, bpm: true }, look: { bg: 'city', bright: 0.5, barline: true, lineStyle: 'thin' },
   },
   {
@@ -109,7 +110,7 @@ const RAW = [
     stage: { kind: 'plane', lanes: 2, snap: 1, div: 1, persp: 0, flow: 'left', width: 0.5, widthP: 0.34, ratio: 9, len: 0.86, judgeY: 0.8, judgeYP: 0.76, noteH: 0.36, touch: 'split', colors: ['#2fa8ff', '#ff4f93'] },
     judge: { area: 0.4 },
     notes: [nt('tap', { w: 1, look: { shape: 'circle', laneColor: true, core: 'ring' } }), nt('two', { name: '両方', w: 2, look: { shape: 'block', color: '#7a5bff', core: 'double', round: 1 } }), nt('hold', { w: 1, tail: 'keep', look: { shape: 'circle', laneColor: true, core: 'ring', body: { w: 0.5, alpha: 0.6 } } }), nt('trace', { name: 'ひろう', w: 1, look: { shape: 'diamond', h: 0.6, core: 'none' } }), nt('mash', { w: 2, look: { shape: 'circle', core: 'ring' } }), nt('mine', { w: 1, look: { shape: 'hex', core: 'cross' } })],
-    events: ev('scroll', 'stop', 'jump', 'wave', 'kick', 'move', 'shake', 'flash', 'invert', 'fade', 'bg', 'text'),
+    events: ev('scroll', 'stop', 'jump', 'wave', 'fall', 'kick', 'move', 'shake', 'flash', 'invert', 'fade', 'bg', 'text'),
     keys: [['KeyD', 'KeyF'], ['KeyJ', 'KeyK']], speed: { def: 6 }, look: { bg: 'petals', laneA: 0.6 },
   },
   {
@@ -117,7 +118,7 @@ const RAW = [
     stage: { kind: 'ring', lanes: 8, snap: 1, div: 1, persp: 1.2, ringR: 0.42, ringStart: -112.5, ringSweep: 360, noteH: 0.13 },
     judge: { area: 0.3 },
     notes: [nt('tap', { w: 1, fx: 'firework', look: { shape: 'circle', color: '#ff4f93', core: 'ring' } }), nt('ex', { w: 1, fx: 'star', look: { shape: 'star', core: 'dot', h: 1.35 } }), nt('slide', { name: 'ホールド', w: 1, look: { shape: 'circle', core: 'ring', body: { w: 0.55 } } }), nt('trace', { w: 1, look: { shape: 'diamond', h: 0.7, core: 'none' } }), nt('flick', { w: 1, look: { shape: 'circle', color: '#2fa8ff', core: 'ring', icon: 'flick' } })],
-    events: ev('scroll', 'stop', 'jump', 'wave', 'kick', 'zoom', 'roll', 'swing', 'move', 'spin', 'shake', 'flash', 'invert', 'split', 'fade', 'bg', 'text'),
+    events: ev('scroll', 'stop', 'jump', 'wave', 'fall', 'kick', 'zoom', 'roll', 'swing', 'move', 'spin', 'shake', 'flash', 'invert', 'split', 'fade', 'bg', 'text'),
     keys: [['KeyW'], ['KeyE'], ['KeyD'], ['KeyC'], ['KeyX'], ['KeyZ'], ['KeyA'], ['KeyQ']], speed: { def: 6 }, look: { bg: 'kaleido', bright: 0.62 },
   },
   {
@@ -126,7 +127,7 @@ const RAW = [
     judge: { area: 1.1, pick: 'nearest', tiers: [
       { id: 'just', name: 'PERFECT', color: '#ffe93b', early: 80, late: 80, score: 1, combo: true, life: 0.5 }, { id: 'good', name: 'GOOD', color: '#35d6ff', early: 160, late: 160, score: 0.65, combo: true, life: 0.1 }, { id: 'miss', name: 'MISS', color: '#8a8f99', early: 0, late: 0, score: 0, combo: false, life: -6 }] },
     notes: [nt('tap', { w: 3, win: 1, fx: 'square', look: { round: 0.5 } }), nt('trace', { name: 'ドラッグ', w: 3, win: 1, look: { h: 0.8, core: 'dot' } }), nt('flick', { w: 3, win: 1, look: { icon: 'none', core: 'plates' } }), nt('slide', { id: 'hold', name: 'ホールド', w: 3, tick: 0, look: { color: '#2fa8ff', body: { alpha: 0.5, color: '#dff6ff' } } })],
-    events: ev('move', 'spin', 'lineA', 'lsize', 'scroll', 'stop', 'wave', 'kick', 'shake', 'flash', 'invert', 'split', 'dim', 'fade', 'bg', 'text'),
+    events: ev('move', 'spin', 'lineA', 'lsize', 'scroll', 'stop', 'wave', 'fall', 'kick', 'shake', 'flash', 'invert', 'split', 'dim', 'fade', 'bg', 'text'),
     speed: { def: 7 }, look: { bg: 'stars', laneA: 0, divA: 0, rail: '#000000', barline: false, marks: false, beam: 0 },
   },
   {
