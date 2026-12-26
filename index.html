@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ja" data-skin="abyss" data-rich>
+<head>
+<meta charset="utf-8">
+<title>OTOGRAPH</title>
+<meta name="claude:search" content="ブラウザで遊べる音楽ゲーム(音ゲー)。タップ・スライド・フリック・なぞりなどのノーツを叩いて遊び、譜面エディタで自分の譜面を描き、レーンや判定幅、ノーツの種類、ソフランなどのルールそのものも自作できる。ホームの形、画面の色、背景画像も選べる。リズムゲーム、譜面制作ツール。">
+<meta name="description" content="遊べる、描ける、仕様から作れるブラウザ音ゲー">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="theme-color" content="#062a55">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="OTOGRAPH">
+<!-- 人に公開するときは、下の content に連絡先(メールアドレスやSNSのURL)を書く。「規約とプライバシー」に表示される -->
+<meta name="otograph:contact" content="">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preload" href="fonts/mplus2-core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/skins.css">
+<link rel="stylesheet" href="css/home.css">
+<link rel="stylesheet" href="css/editor.css">
+<link rel="stylesheet" href="css/scan.css">
+<link rel="stylesheet" href="css/arcade.css">
+<link rel="stylesheet" href="css/abyss.css">
+</head>
+<body>
+<canvas id="gl" aria-hidden="true"></canvas>
+<div id="app"><div class="splash">OTOGRAPH</div></div>
+<noscript><div class="splash">JavaScript を有効にしてください。</div></noscript>
+<script>if (location.protocol === 'file:') document.querySelector('.splash').innerHTML = '<p class="local">このファイルを直接開いても動きません。フォルダごとWebに置いて、https のアドレスで開いてください。手順は「はじめに.txt」にあります。</p>';</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
