@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ja" data-skin="abyss" data-rich>
+<html lang="ja" data-skin="abyss">
 <head>
 <meta charset="utf-8">
 <title>OTOGRAPH</title>
-<meta name="claude:search" content="ブラウザで遊べる音楽ゲーム(音ゲー)。タップ・スライド・フリック・なぞりなどのノーツを叩いて遊び、譜面エディタで自分の譜面を描き、レーンや判定幅、ノーツの種類、ソフランなどのルールそのものも自作できる。ホームの形、画面の色、背景画像も選べる。リズムゲーム、譜面制作ツール。">
+<meta name="claude:search" content="ブラウザで遊べる音楽ゲーム(音ゲー)。タップ・スライド・フリック・なぞりなどのノーツを叩いて遊び、譜面エディタで自分の譜面を描き、レーンや判定幅、ノーツの種類、ソフランなどのルールそのものも自作できる。プレイ画面の色や背景画像も選べる。リズムゲーム、譜面制作ツール。">
 <meta name="description" content="遊べる、描ける、仕様から作れるブラウザ音ゲー">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="referrer" content="strict-origin-when-cross-origin">
@@ -19,20 +19,19 @@
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="preload" href="fonts/mplus2-core.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/fonts.css">
-<link rel="stylesheet" href="css/app.css">
-<link rel="stylesheet" href="css/skins.css">
-<link rel="stylesheet" href="css/home.css">
-<link rel="stylesheet" href="css/editor.css">
-<link rel="stylesheet" href="css/scan.css">
-<link rel="stylesheet" href="css/arcade.css">
-<link rel="stylesheet" href="css/abyss.css">
+<link rel="stylesheet" href="css/fonts.css?v=7">
+<link rel="stylesheet" href="css/app.css?v=7">
+<link rel="stylesheet" href="css/editor.css?v=7">
+<link rel="stylesheet" href="css/scan.css?v=7">
+<link rel="stylesheet" href="css/abyss.css?v=7">
 </head>
 <body>
 <canvas id="gl" aria-hidden="true"></canvas>
 <div id="app"><div class="splash">OTOGRAPH</div></div>
 <noscript><div class="splash">JavaScript を有効にしてください。</div></noscript>
 <script>if (location.protocol === 'file:') document.querySelector('.splash').innerHTML = '<p class="local">このファイルを直接開いても動きません。フォルダごとWebに置いて、https のアドレスで開いてください。手順は「はじめに.txt」にあります。</p>';</script>
-<script type="module" src="js/main.js"></script>
+<!-- 版の番号(?v=)。ファイルを入れ替えたとき、ブラウザに残っている前のファイルと混ざらないように付けている。js/ui/store.js の VERSION とそろえる -->
+<script type="importmap">{"imports":{"./js/audio/clock.js":"./js/audio/clock.js?v=7","./js/audio/dsp.js":"./js/audio/dsp.js?v=7","./js/audio/engine.js":"./js/audio/engine.js?v=7","./js/audio/gapless.js":"./js/audio/gapless.js?v=7","./js/audio/jobs.js":"./js/audio/jobs.js?v=7","./js/audio/mp4.js":"./js/audio/mp4.js?v=7","./js/audio/se.js":"./js/audio/se.js?v=7","./js/audio/sources.js":"./js/audio/sources.js?v=7","./js/audio/youtube.js":"./js/audio/youtube.js?v=7","./js/core/dir.js":"./js/core/dir.js?v=7","./js/core/expr.js":"./js/core/expr.js?v=7","./js/core/fall.js":"./js/core/fall.js?v=7","./js/core/grad.js":"./js/core/grad.js?v=7","./js/core/importers.js":"./js/core/importers.js?v=7","./js/core/share.js":"./js/core/share.js?v=7","./js/core/storage.js":"./js/core/storage.js?v=7","./js/core/timing.js":"./js/core/timing.js?v=7","./js/core/util.js":"./js/core/util.js?v=7","./js/editor/core.js":"./js/editor/core.js?v=7","./js/editor/editor.js":"./js/editor/editor.js?v=7","./js/editor/extra.js":"./js/editor/extra.js?v=7","./js/editor/gradui.js":"./js/editor/gradui.js?v=7","./js/editor/notepop.js":"./js/editor/notepop.js?v=7","./js/editor/panels.js":"./js/editor/panels.js?v=7","./js/editor/timeline.js":"./js/editor/timeline.js?v=7","./js/game/autogen.js":"./js/game/autogen.js?v=7","./js/game/channels.js":"./js/game/channels.js?v=7","./js/game/compile.js":"./js/game/compile.js?v=7","./js/game/input.js":"./js/game/input.js?v=7","./js/game/judge.js":"./js/game/judge.js?v=7","./js/game/score.js":"./js/game/score.js?v=7","./js/game/segs.js":"./js/game/segs.js?v=7","./js/game/session.js":"./js/game/session.js?v=7","./js/gfx/background.js":"./js/gfx/background.js?v=7","./js/gfx/gl.js":"./js/gfx/gl.js?v=7","./js/gfx/jacket.js":"./js/gfx/jacket.js?v=7","./js/gfx/jelly.js":"./js/gfx/jelly.js?v=7","./js/gfx/renderer.js":"./js/gfx/renderer.js?v=7","./js/gfx/scenes.js":"./js/gfx/scenes.js?v=7","./js/gfx/stage.js":"./js/gfx/stage.js?v=7","./js/rules/code.js":"./js/rules/code.js?v=7","./js/rules/editor.js":"./js/rules/editor.js?v=7","./js/rules/lang.js":"./js/rules/lang.js?v=7","./js/rules/lib.js":"./js/rules/lib.js?v=7","./js/rules/lint.js":"./js/rules/lint.js?v=7","./js/rules/presets.js":"./js/rules/presets.js?v=7","./js/scan/build.js":"./js/scan/build.js?v=7","./js/scan/decode.js":"./js/scan/decode.js?v=7","./js/scan/edges.js":"./js/scan/edges.js?v=7","./js/scan/job.js":"./js/scan/job.js?v=7","./js/scan/layout.js":"./js/scan/layout.js?v=7","./js/scan/links.js":"./js/scan/links.js?v=7","./js/scan/marks.js":"./js/scan/marks.js?v=7","./js/scan/repair.js":"./js/scan/repair.js?v=7","./js/scan/scan.js":"./js/scan/scan.js?v=7","./js/scan/solve.js":"./js/scan/solve.js?v=7","./js/scan/strip.js":"./js/scan/strip.js?v=7","./js/scan/ticks.js":"./js/scan/ticks.js?v=7","./js/scan/time.js":"./js/scan/time.js?v=7","./js/spec/demo.js":"./js/spec/demo.js?v=7","./js/spec/editor.js":"./js/spec/editor.js?v=7","./js/spec/model.js":"./js/spec/model.js?v=7","./js/spec/presets.js":"./js/spec/presets.js?v=7","./js/spec/roles.js":"./js/spec/roles.js?v=7","./js/spec/std12.js":"./js/spec/std12.js?v=7","./js/ui/abyss.js":"./js/ui/abyss.js?v=7","./js/ui/card.js":"./js/ui/card.js?v=7","./js/ui/career.js":"./js/ui/career.js?v=7","./js/ui/dirpad.js":"./js/ui/dirpad.js?v=7","./js/ui/fall.js":"./js/ui/fall.js?v=7","./js/ui/gfx.js":"./js/ui/gfx.js?v=7","./js/ui/help.js":"./js/ui/help.js?v=7","./js/ui/home.js":"./js/ui/home.js?v=7","./js/ui/kit.js":"./js/ui/kit.js?v=7","./js/ui/library.js":"./js/ui/library.js?v=7","./js/ui/music.js":"./js/ui/music.js?v=7","./js/ui/pace.js":"./js/ui/pace.js?v=7","./js/ui/paint.js":"./js/ui/paint.js?v=7","./js/ui/paintui.js":"./js/ui/paintui.js?v=7","./js/ui/ph.js":"./js/ui/ph.js?v=7","./js/ui/play.js":"./js/ui/play.js?v=7","./js/ui/policy.js":"./js/ui/policy.js?v=7","./js/ui/result.js":"./js/ui/result.js?v=7","./js/ui/scan.js":"./js/ui/scan.js?v=7","./js/ui/scanview.js":"./js/ui/scanview.js?v=7","./js/ui/sea.js":"./js/ui/sea.js?v=7","./js/ui/select.js":"./js/ui/select.js?v=7","./js/ui/settings.js":"./js/ui/settings.js?v=7","./js/ui/skins.js":"./js/ui/skins.js?v=7","./js/ui/store.js":"./js/ui/store.js?v=7","./js/ui/ytwait.js":"./js/ui/ytwait.js?v=7","./js/vendor/codemirror.js":"./js/vendor/codemirror.js?v=7","./js/vendor/preact.js":"./js/vendor/preact.js?v=7"}}</script>
+<script type="module" src="js/main.js?v=7"></script>
 </body>
 </html>
