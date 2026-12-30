@@ -1,6 +1,6 @@
 // 書き出し・読み込み・共有コード。音声ファイルの中身は含めない(権利と容量のため)。
 import { normSong, normSpec, packSong, specIds } from '../spec/model.js';
-import { presetById } from '../spec/presets.js';
+import { keepOld, presetById } from '../spec/presets.js';
 
 const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const un64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
@@ -36,7 +36,7 @@ export function readBundle(o) {
   if (!o || typeof o !== 'object') throw new Error('読み込めない形式です。');
   let songs = [], specs = [];
   if (o.format === 'otograph.pack') { songs = Array.isArray(o.songs) ? o.songs : []; specs = Array.isArray(o.specs) ? o.specs : []; } else if (o.format === 'otograph.song') songs = [o]; else if (o.format === 'otograph.spec') specs = [o]; else throw new Error('OTOGRAPH のデータではありません。');
-  specs = specs.slice(0, 100).map((s) => normSpec({ ...s, builtin: undefined })); songs = songs.slice(0, 500).map((s) => ({ ...normSong({ ...s, builtin: false }), fav: false }));
+  specs = specs.slice(0, 100).map((s) => normSpec({ ...s, builtin: undefined })); songs = songs.slice(0, 500).map((s) => ({ ...keepOld(normSong({ ...s, builtin: false })), fav: false }));
   const known = new Set(specs.map((s) => s.id)), missing = new Set(); for (const s of songs) for (const c of s.charts) for (const id of specIds(c)) if (!known.has(id) && !presetById(id)) missing.add(id);
   return { songs, specs, missing: [...missing] };
 }

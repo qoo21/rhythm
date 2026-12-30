@@ -2,19 +2,19 @@
 import { useLayoutEffect, useRef, useState } from '../vendor/preact.js';
 import { debounce, isIOS, uid } from '../core/util.js';
 import { db } from '../core/storage.js';
-import { normSong, normSpec, packSong } from '../spec/model.js';
-import { presetById, presets } from '../spec/presets.js';
+import { normSong, normSpec, packSong, specIds } from '../spec/model.js';
+import { keepOld, presetById, presets, usePresetFile } from '../spec/presets.js';
 import { audio } from '../audio/engine.js';
 
 const android = /Android/.test(navigator.userAgent), reduce = matchMedia('(prefers-reduced-motion: reduce)').matches, coarse = matchMedia('(pointer: coarse)').matches;
 /** 版の番号。OPTIONS → DATA に出る。一部のファイルだけ置きかえたときに、新しくなったか確かめられる。sw.js の番号とそろえる。 */
-export const VERSION = '6(2026年12月27日)';
+export const VERSION = '7(2026年12月30日)';
 export const DEF_SETTINGS = {
   speed: {}, fall: {}, volMaster: 1, volMusic: 0.8, volSe: 0.7, volYt: 80, seMode: android ? 'chart' : 'tap', seEmpty: false,
   judgeOffset: 0, audioOffset: 0, visualOffset: 0, youtubeOffset: 0,
   noteSize: 1, laneWidth: 1, judgeLine: 0, tilt: 1, lane: 1, bg: 1, mirror: false, random: 'none', sudden: 0, hidden: 0,
   fastSlow: true, showMs: false, combo: true, comboX: 0, comboY: 0, comboS: 1, judgeX: 0, judgeY: 0, judgeS: 1, markS: 1, sim: true, barline: true, score: true,
-  quality: 'auto', fps: 'auto', showFps: false, maxDpr: 2, lowLatency: false, motion: !reduce, haptics: true, flickSens: 1, areaAdd: 0, pauseMode: coarse ? 'double' : 'tap', rewind: 1.5, ytPos: 'left', noFail: false, skin: 'abyss', homeUI: 'skin', seenUI: 1, uiv: 14, player: '', bgScene: 'auto', paint: { play: {}, edit: {}, bgPlay: null, bgEdit: null, sets: [] }, rules: null, lint: true, fullPC: false, last: null, keys: {}, midi: false, consentYT: 0, latencyHint: 'interactive', charter: '',
+  quality: 'auto', fps: 'auto', showFps: false, maxDpr: 2, lowLatency: false, motion: !reduce, haptics: true, flickSens: 1, areaAdd: 0, pauseMode: coarse ? 'double' : 'tap', rewind: 1.5, ytPos: 'left', noFail: false, autoPlay: false, player: '', bgScene: 'stage', paint: { play: {}, edit: {}, bgPlay: null, bgEdit: null, sets: [] }, rules: null, lint: true, fullPC: false, last: null, keys: {}, midi: false, consentYT: 0, latencyHint: 'interactive', charter: '',
   editor: { zoom: 1, snap: 4, wave: true, follow: true, se: true, preview: true }, seenHelp: {}, intro: true,
 };
 let st = { ready: false, route: { name: 'home' }, stack: [], settings: DEF_SETTINGS, songs: [], specs: presets().slice(), best: {}, sel: null, toasts: [], dialog: null, err: null };
@@ -46,10 +46,12 @@ export function setFall(spec, v) { const f = { ...st.settings.fall }; if (v === 
 
 // ---- 曲・仕様 ----
 export const specById = (id) => st.specs.find((s) => s.id === id) || presetById(id) || presets()[0];
+/** 選べる仕様の一覧。以前の形の標準の仕様は、使っている譜面があるときだけ出す。 */
+export const pickSpecs = () => { const used = st.specs.some((s) => s.old) ? new Set(st.songs.flatMap((s) => s.charts.flatMap(specIds))) : null; return st.specs.filter((s) => !s.old || used.has(s.id)); };
 export const songById = (id) => st.songs.find((s) => s.id === id);
 export async function saveSong(song, touch = true) { const s = touch ? { ...song, updated: Date.now() } : song; set((q) => ({ songs: q.songs.some((x) => x.id === s.id) ? q.songs.map((x) => (x.id === s.id ? s : x)) : [s, ...q.songs] })); if (!s.builtin) await db.put('songs', s.id, packSong(s)); return s; }
 export async function deleteSong(id) { const s = songById(id); set((q) => ({ songs: q.songs.filter((x) => x.id !== id) })); await db.del('songs', id); if (s?.audio.type === 'file' && !st.songs.some((x) => x.audio.fileId === s.audio.fileId)) await db.del('audio', s.audio.fileId); }
-export async function saveSpec(spec) { const s = { ...spec, builtin: undefined, updated: Date.now() }; delete s.builtin; set((q) => ({ specs: q.specs.some((x) => x.id === s.id) ? q.specs.map((x) => (x.id === s.id ? s : x)) : [...q.specs, s] })); await db.put('specs', s.id, s); return s; }
+export async function saveSpec(spec) { const s = { ...spec, updated: Date.now() }; delete s.builtin; delete s.old; set((q) => ({ specs: q.specs.some((x) => x.id === s.id) ? q.specs.map((x) => (x.id === s.id ? s : x)) : [...q.specs, s] })); await db.put('specs', s.id, s); return s; }
 export async function deleteSpec(id) { set((q) => ({ specs: q.specs.filter((x) => x.id !== id) })); await db.del('specs', id); }
 
 // ---- 記録 ----
@@ -64,12 +66,15 @@ export async function saveScore(song, chart, res) {
 // ---- 起動 ----
 export async function boot() {
   const [saved, songs, specs, scores] = await Promise.all([db.get('kv', 'settings'), db.all('songs'), db.all('specs'), db.all('scores')]);
-  const settings = { ...DEF_SETTINGS, ...(saved || {}), editor: { ...DEF_SETTINGS.editor, ...(saved?.editor || {}) }, ...(saved && saved.uiv !== 14 ? { skin: 'abyss', homeUI: 'skin', seenUI: 1, uiv: 14 } : {}) }; // uiv: 標準のデザインが変わったときだけ、1度そちらへ切り替える(あとから元のデザインにも戻せる)
-  let built = []; try { const r = await fetch(new URL('../../data/songs.json', import.meta.url)); if (r.ok) built = (await r.json()).map((s) => ({ ...normSong(s), builtin: true })); } catch { /* 内蔵曲なしで続行 */ }
-  const user = []; for (const s of songs) { try { user.push(normSong({ ...s, builtin: false })); } catch { /* 壊れた項目は飛ばす */ } }
+  const settings = { ...DEF_SETTINGS, ...(saved || {}), editor: { ...DEF_SETTINGS.editor, ...(saved?.editor || {}) } }; if (settings.bgScene !== 'user') settings.bgScene = 'stage'; for (const k of ['skin', 'homeUI', 'seenUI', 'uiv']) delete settings[k]; if (saved && !saved.std7) for (const k of ['speed', 'fall', 'keys', 'seenHelp']) if (settings[k]?.std12 !== undefined) settings[k] = { std12a: settings[k].std12, ...settings[k] }; settings.std7 = 1; // 前の版の設定: 背景はライブ会場か自分の画像だけ、画面のデザインは1つだけになった
+  // 標準の仕様は、index.html の隣の preset.json で決まる。上書きすれば変えられる。読めないときは、控え(std12.js)のまま
+  let bad = '', txt = ''; try { const r = await fetch(new URL('../../preset.json', import.meta.url), { cache: 'no-cache' }); if (r.ok) { txt = (await r.text()).replace(/^\uFEFF/, ''); usePresetFile(JSON.parse(txt)); } }
+  catch (e) { const l = /line (\d+)/.exec(e.message), q = /position (\d+)/.exec(e.message), n = l ? +l[1] : q ? txt.slice(0, +q[1]).split('\n').length : 0; bad = e instanceof SyntaxError ? `JSONの書き方が正しくありません${n ? `。${n}行目のあたり` : ''}` : e instanceof TypeError ? '通信できませんでした' : e.message; }
+  let built = []; try { const r = await fetch(new URL('../../data/songs.json', import.meta.url), { cache: 'no-cache' }); if (r.ok) built = (await r.json()).map((s) => ({ ...keepOld(normSong(s)), builtin: true })); } catch { /* 内蔵曲なしで続行 */ }
+  const user = []; for (const s of songs) { try { user.push(keepOld(normSong({ ...s, builtin: false }))); } catch { /* 壊れた項目は飛ばす */ } }
   const us = []; for (const s of specs) { try { us.push(normSpec(s)); } catch { /* 同上 */ } }
   user.sort((a, b) => b.updated - a.updated);
-  set({ ready: true, settings, songs: [...user, ...built], specs: [...presets(), ...us], best: Object.fromEntries(scores.filter(Boolean).map((s) => [s.key, s])) });
-  audio.setVolume({ master: settings.volMaster, music: settings.volMusic, se: settings.volSe });
+  set({ ready: true, settings, songs: [...user, ...built], specs: [...presets().filter((p) => !us.some((s) => s.id === p.id)), ...us], best: Object.fromEntries(scores.filter(Boolean).map((s) => [s.key, s])) });
+  audio.setVolume({ master: settings.volMaster, music: settings.volMusic, se: settings.volSe }); if (bad) toast(`preset.json を読めなかったので、もとの標準の仕様を使っています。(${bad})`, 'err', 9000);
 }
 export const ENV = { ios: isIOS(), android, coarse, pc: !coarse && !android && !isIOS(), standalone: matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true, artifact: typeof window !== 'undefined' && !!window.claude, file: location.protocol === 'file:' };

@@ -7,6 +7,7 @@ import { sampleAt } from './compile.js';
 
 const EARLY_BIAS = 0.03; // 同じ場所に連続するノーツは、少し手前(先)のものを優先する
 const PART_WAIT = 0.09; // 複数指ノーツで、残りの指を待つ時間
+const SWAP_WAIT = 1.2; // 自動から手に替えたとき、押し続けるノーツに指を置くまで待つ時間
 const tmp = [0, 0];
 
 const DIRS = { up: -90, down: 90, left: 180, right: 0 };
@@ -34,6 +35,11 @@ export class Judge {
   }
   get finished() { return this.left <= 0; }
 
+  /** 自動演奏と手の演奏を、途中で切り替える。押さえている途中のロングは、持ちかえるまで少し待つ。 */
+  setAuto(v) {
+    if (this.auto === !!v) return; this.auto = !!v; for (const it of this.active) { it.arm = null; it.parts = null; }
+    for (const n of this.longs) { if (n.state !== 1 || !n.long) continue; if (this.auto) { n.graceT = -1; n.dead = false; } else if (n.d.hold === 'press' && n.hasHead && !n.dead) { const tc = this.coversPath(n, this.now); n.touch = tc?.id ?? null; n.graceT = tc ? -1 : this.now + SWAP_WAIT; } }
+  }
   winScale() { return this.winMul * (this.winCh ? Math.max(0.05, this.winCh.value(this.now)) : 1); }
 
   // ---- 指とノーツの重なり ----
@@ -296,6 +302,7 @@ export class Judges {
   restart(from) { for (const j of this.J) j.restart(from); }
   advance(t) { for (const j of this.J) j.advance(t); }
   updateHolds(t) { for (const j of this.J) j.updateHolds(t); }
+  setAuto(v) { this.auto = !!v; for (const j of this.J) j.setAuto(v); }
   main(t) { let k = 0; this.rt.segs.forEach((s, i) => { if (i && t >= s.t0 - 0.001) k = i; }); return k; }
   /** hits は区間ごとの配列。 */
   press(id, t, hits, y = 0, key = false) {

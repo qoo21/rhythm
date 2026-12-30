@@ -1,7 +1,6 @@
 // 規約とプライバシー。YouTube API サービスの決まり(利用規約の明示・プライバシーポリシーの掲示)に合わせて、いつでも読めるようにする。
 import { ENV, back, get } from './store.js';
-import { Btn, Icon, click, html, useEffect, useState } from './kit.js';
-import { G } from './gfx.js';
+import { Btn, Icon, click, html, useEffect, useState, useTabs } from './kit.js';
 import { stopPreview } from './music.js';
 
 /** この内容にした日。同意は、この日より後のものだけを有効とする。 */
@@ -30,6 +29,6 @@ const YouTubeRules = () => html`<h2>YouTubeの曲を使うときの決まり</h2
   <h3>はっきりしないこと</h3><p>「動画に合わせてノーツを流してよい」と書いた決まりも、「いけない」と書いた決まりもありません。このゲームは、書かれている条件を満たすように作っていますが、YouTubeの審査や許可を受けたものではありません。決まりは変わることがあるので、大きく公開する前に、<${A} h="https://developers.google.com/youtube/terms/developer-policies">開発者ポリシー<//>と<${A} h="https://developers.google.com/youtube/terms/required-minimum-functionality">プレイヤーの条件<//>を確かめ、迷ったら Google の審査(API Compliance Audit)に申し込んでください。</p>`;
 
 export function PolicyScreen({ route }) {
-  const [t, setT] = useState(route.tab || 'yt'); useEffect(() => { G.cover = true; stopPreview(); const k = (e) => e.key === 'Escape' && !get().dialog && back(); addEventListener('keydown', k); return () => { G.cover = false; removeEventListener('keydown', k); }; }, []);
-  return html`<div class="scr solid"><header class="bar"><${Btn} icon="back" title="戻る" onClick=${() => back()} /><h1>Terms & Privacy</h1></header><div class="pane"><nav class="tabs">${[['yt', 'yt', 'YouTubeの曲'], ['terms', 'list', '利用規約'], ['priv', 'lock', 'プライバシー']].map(([k, i, n]) => html`<button type="button" key=${k} class=${t === k ? 'on' : ''} aria-current=${t === k ? 'page' : undefined} onClick=${click(() => setT(k))}><${Icon} n=${i} s="18" />${n}</button>`)}</nav><div class="pbody" key=${t}><div class="in pol">${t === 'yt' ? html`<${YouTubeRules} />` : t === 'terms' ? html`<${Terms} />` : html`<${Privacy} />`}</div></div></div></div>`;
+  const [t, setT] = useState(route.tab || 'yt'); useEffect(() => { stopPreview(); const k = (e) => e.key === 'Escape' && !get().dialog && back(); addEventListener('keydown', k); return () => { removeEventListener('keydown', k); }; }, []);
+  return html`<div class="scr solid"><header class="bar"><${Btn} icon="back" title="戻る" onClick=${() => back()} /><h1>Terms & Privacy</h1></header><div class="pane"><nav class="tabs" ref=${useTabs(t)}>${[['yt', 'yt', 'YouTubeの曲'], ['terms', 'list', '利用規約'], ['priv', 'lock', 'プライバシー']].map(([k, i, n]) => html`<button type="button" key=${k} class=${t === k ? 'on' : ''} aria-current=${t === k ? 'page' : undefined} onClick=${click(() => setT(k))}><${Icon} n=${i} s="18" />${n}</button>`)}</nav><div class="pbody" key=${t}><div class="in pol">${t === 'yt' ? html`<${YouTubeRules} />` : t === 'terms' ? html`<${Terms} />` : html`<${Privacy} />`}</div></div></div></div>`;
 }

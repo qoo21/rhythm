@@ -30,7 +30,7 @@ export const TARGETS = {
   hidden: { name: '手前を隠す(0〜1)', group: '見え方', scope: 'global', base: 0 },
   'bg.bright': { name: '背景の明るさ', group: '背景', scope: 'global', base: 1 },
   'bg.hue': { name: '背景の色相(度)', group: '背景', scope: 'global', base: 0 },
-  'bg.speed': { name: '背景の動く速さ', group: '背景', scope: 'global', base: 1 },
+  'bg.speed': { name: '背景の動く速さ(今は効きません)', group: '背景', scope: 'global', base: 1, old: true },
   'fx.invert': { name: 'ネガポジ反転(0〜1)', group: '画面効果', scope: 'global', base: 0 },
   'fx.shake': { name: '画面のゆれ', group: '画面効果', scope: 'global', base: 0 },
   'fx.flash': { name: '白い光(0〜1)', group: '画面効果', scope: 'global', base: 0 },

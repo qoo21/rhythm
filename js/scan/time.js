@@ -3,9 +3,23 @@
 // 目盛り線を小節ごとに数え直して、縮んだ所・伸びた所を直す。
 const med = (a) => { const b = Float64Array.from(a).sort(); return b.length ? b[b.length >> 1] : 0; };
 
+/**
+ * 画質の低い画像では、小節線ではない線がたくさん混ざる。等しい間隔でいちばん濃い線をたどれる長さを探し、そこから外れた線は「弱い線」に落とす。
+ * 途中で1〜3本見えない所と、つなぎ目で長さが変わった所は、少しの減点で飛びこえられる。
+ */
+function chain(all) {
+  const B = all.filter((b) => !b.weak); if (B.length < 4) return all; const vs = B.map((b) => b.v).sort((a, b) => b - a), ref = vs[Math.min(vs.length - 1, Math.floor(vs.length * 0.12) + 1)], V = B.map((b) => Math.min(1.2, b.v / ref)), top = B.map((b, i) => [b.r, V[i]]).sort((a, b) => b[1] - a[1]).slice(0, 48).sort((a, b) => a[0] - b[0]), C = [];
+  for (let i = 0; i < top.length; i++) for (let j = i + 1; j < Math.min(top.length, i + 9); j++) { const d = top[j][0] - top[i][0]; if (d < 60) continue; const q = C.find((c) => Math.abs(c.m / d - 1) < 0.006); if (q) { q.w += top[i][1] * top[j][1]; } else C.push({ m: d, w: top[i][1] * top[j][1] }); }
+  let best = null; for (const { m: M } of C.sort((a, b) => b.w - a.w).slice(0, 160)) {
+    const S = V.slice(), from = B.map(() => -1); let e = 0; for (let j = 0; j < B.length; j++) { for (let i = j - 1; i >= 0; i--) { const d = (B[j].r - B[i].r) / M; if (d > 9) break; const n = Math.max(1, Math.round(d)), off = Math.abs(d - n), s = S[i] + V[j] - (d < 0.35 ? 9 : off < 0.012 + 0.004 * n && n < 5 ? (n - 1) * 0.42 : 0.75 + 0.3 * Math.max(0, n - 1)); if (s > S[j]) { S[j] = s; from[j] = i; } } if (S[j] > S[e]) e = j; } if (!best || S[e] > best.s + 1e-6) { const on = new Set(); for (let k = e; k >= 0; k = from[k]) on.add(B[k]); best = { s: S[e], on, M }; }
+  }
+  return best && best.on.size > 2 ? all.map((b) => (b.weak || best.on.has(b) ? b : { ...b, weak: true })) : all;
+}
+/** 見つけた線の間隔が、もうほとんどそろっているか。 */
+function tidy(all) { const S = all.filter((b) => !b.weak), d = S.slice(1).map((b, i) => b.r - S[i].r).filter((v) => v > 20); if (d.length < 2) return true; let M = 0, bn = 0; for (const v of d) { const k = d.filter((u) => Math.abs(u / v - 1) < 0.012); if (k.length > bn || (k.length === bn && v < M)) { bn = k.length; M = med(k); } } return d.filter((v) => { const n = Math.round(v / M); return n > 0 && n < 5 && Math.abs(v / M - n) < 0.02 * n; }).length > d.length * 0.6; }
 /** 小節線を選び、小節の長さの標準(行)と、列の高さのずれを求める。 */
 export function pickBars(Q) {
-  const all = Q.bars, S = all.filter((b) => !b.weak); if (S.length < 2) return { bars: S, M: 0, adj: 0 };
+  const all = tidy(Q.bars) ? Q.bars : chain(Q.bars), S = all.filter((b) => !b.weak); if (S.length < 2) return { bars: S, M: 0, adj: 0 };
   // 標準の長さ: いちばん多い間隔
   const d = S.slice(1).map((b, i) => b.r - S[i].r).filter((v) => v > 20); let M = 0, bn = 0; for (const v of d) { const k = d.filter((u) => Math.abs(u / v - 1) < 0.012); if (k.length > bn || (k.length === bn && v < M)) { bn = k.length; M = med(k); } }
   const fit = () => { const a = [], b = []; for (let i = 1; i < S.length; i++) { const v = S[i].r - S[i - 1].r; if (Math.abs(v / M - 1) < 0.006) (S[i].c === S[i - 1].c ? a : S[i].c === S[i - 1].c + 1 ? b : []).push(v); } return [a.length > 2 ? med(a) : a.concat(b).length ? med(a.concat(b)) : M, b.length > 2 ? med(b) : null]; };
@@ -28,9 +42,15 @@ function count(a, b, L, n, s) {
   let i = N - 1, k = n; const out = []; if (C[i][k] > 1e8) return null; while (from[i][k]) { out.push([P[i].r, k]); [i, k] = from[i][k]; } out.push([a, 0]); return { an: out.reverse(), cost: C[N - 1][n] };
 }
 
+/** 小節線がほとんど見えないとき(1〜2列だけの画像など): 細かい目盛り線の間隔と濃さから、拍と小節を推し量る。 */
+function fromLines(Q, beats) {
+  const L = Q.lines, D = L.slice(1).map((l, i) => (l.c === L[i].c ? l.r - L[i].r : 0)).filter((v) => v > 4); let g = 0, n = 0; for (const v of D) { const k = D.filter((u) => Math.abs(u / v - 1) < 0.05); if (k.length > n) { n = k.length; g = med(k); } } if (n < 4) return null;
+  const U = g * 4, M = U * beats, S = Q.bars.filter((b) => !b.weak), p0 = L[0].r, W = [0, 0, 0, 0], N = [0, 0, 0, 0]; for (const l of L) { const q = Math.round((l.r - p0) / g) & 3; W[q] += l.b || 0; N[q]++; } const best = [0, 1, 2, 3].sort((a, b) => W[b] / (N[b] || 1) - W[a] / (N[a] || 1))[0];
+  const r0 = S.length ? S[0].r : p0 + best * g, bars = [], end = Q.len * (Math.max(0, ...L.map((l) => l.c)) + 1); for (let r = r0 - Math.floor(r0 / M + 0.01) * M; r < end; r += M) bars.push({ r, c: -1, v: 0, guess: true }); if (bars.length < 2) bars.push({ r: bars[0].r + M, c: -1, v: 0, guess: true }); return { bars, M, adj: 0 };
+}
 /** 行→拍、拍→行の対応表。sigs は小節ごとの拍数(省けば4)。 */
 export function timeMap(Q, { beats = 4, sigs = null, div = 4 } = {}) {
-  const { bars, M, adj } = pickBars(Q); if (bars.length < 2) throw new Error('小節の線が見つかりませんでした。'); const U = M / beats, s = U / div, lines = Q.lines.map((l) => ({ ...l, r: l.r + l.c * adj })), an = [], odd = [];
+  let { bars, M, adj } = pickBars(Q); if (bars.length < 2 || !M) ({ bars, M, adj } = fromLines(Q, beats) || { bars: [] }); if (bars.length < 2) throw Object.assign(new Error('小節の線が見つかりませんでした。'), { code: 'bars' }); const U = M / beats, s = U / div, lines = Q.lines.map((l) => ({ ...l, r: l.r + l.c * adj })), an = [], odd = [];
   // 最初の小節より前は、そのままの間隔でさかのぼる
   let beat = 0; const first = bars[0].r / U; an.push([bars[0].r - first * U, -first]);
   bars.forEach((b, i) => { an.push([b.r, beat]); const nx = bars[i + 1]; if (!nx) return; const n = sigs?.[i] ?? beats, dr = nx.r - b.r, off = dr - n * U; if (Math.abs(off) > U * 0.0125) { const L = lines.filter((l) => l.r > b.r + s * 0.35 && l.r < nx.r - s * 0.35), q = count(b.r, nx.r, L, n * div, s); if (q) for (const [r, k] of q.an.slice(1, -1)) an.push([r, beat + k / div]); odd.push({ bar: i, off, beat, n, an: q ? q.an.map(([r, k]) => [r, beat + k / div]) : null }); } beat += n; });

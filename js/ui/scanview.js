@@ -12,7 +12,7 @@ export function ruler(map, frame) {
 }
 /** 画像の、帯の上で r0〜r1 の部分を描く。列の切れ目は自動でつなぐ。y1 が r0 の位置(下)。 */
 export function drawPic(g, pic, f, r0, r1, X, y1, W, k) {
-  const sx = f.x0, sw = LAN * f.L; for (let c = Math.max(0, Math.floor(r0 / f.len)); c < f.cols && c * f.len < r1; c++) { const a = Math.max(r0, c * f.len), b = Math.min(r1, (c + 1) * f.len); if (b <= a) continue; const x = sx + c * f.P - PAD * f.L, sy = f.y1 - (b - c * f.len), sh = b - a, xa = Math.max(0, x), xb = Math.min(f.w, x + sw); try { g.drawImage(pic, xa, Math.max(0, sy), xb - xa, sh, X + ((xa - x) / sw) * W, y1 - (b - r0) * k, ((xb - xa) / sw) * W, (b - a) * k + 0.6); } catch { /* 範囲の外 */ } }
+  const sx = f.x0, sw = LAN * f.L; for (let c = Math.max(0, Math.floor(r0 / f.len)); c < f.cols && c * f.len < r1; c++) { const a = Math.max(r0, c * f.len), b = Math.min(r1, (c + 1) * f.len); if (b <= a) continue; const x = sx + c * f.P - PAD * f.L, sy = f.y1 - (b - c * f.len), sh = b - a, xa = Math.max(0, x), xb = Math.min(f.w, x + sw); try { g.drawImage(pic.img, xa * pic.k, Math.max(0, sy) * pic.k, (xb - xa) * pic.k, sh * pic.k, X + ((xa - x) / sw) * W, y1 - (b - r0) * k, ((xb - xa) / sw) * W, (b - a) * k + 0.6); } catch { /* 範囲の外 */ } }
 }
 /** 時間順の点から、帯の形を作る。seg = [t0, x0, x1, t1, y0, y1, 曲がり方] の並び。 */
 function band(g, segs, Y, X, fill, line, lw) {

@@ -5,8 +5,8 @@ import { boot, get, home, songById, useApp } from './ui/store.js';
 import { Dialog, useWin } from './ui/kit.js';
 import { G, initGfx } from './ui/gfx.js';
 import { setNumFont } from './gfx/renderer.js';
-import { SKINS, applySkin, skin, skinId } from './ui/skins.js';
-import { Wipe } from './ui/arcade.js';
+import { SKIN, applySkin } from './ui/skins.js';
+import { Wipe } from './ui/abyss.js';
 import { Sea } from './ui/sea.js';
 import { paintOf, paintUrl } from './ui/paint.js';
 import { Home } from './ui/home.js';
@@ -25,11 +25,19 @@ const SCR = { home: Home, select: SelectScreen, play: PlayScreen, result: Result
 
 function App() {
   const { route, toasts, dialog, ready } = useApp(), { w, h } = useWin(), lay = w < 900 && (h > w * 1.05 || h >= 560) ? 'port' : h < 560 ? 'land' : 'wide';
-  const id = useApp(() => skinId()), sel = useApp((s) => s.sel?.song), last = useApp((s) => s.settings.last?.song), paint = useApp((s) => s.settings.paint), homeUI = useApp((s) => s.settings.homeUI), bgu = useApp(() => paintUrl(paintOf().bgEdit?.key)); useLayoutEffect(() => { if (!ready) return; applySkin(); setNumFont(`${skin().pre} %px ${skin().num}`); }, [ready, id, sel, last, paint, bgu]);
+  const paint = useApp((s) => s.settings.paint), bgu = useApp(() => paintUrl(paintOf().bgEdit?.key)); useLayoutEffect(() => { if (ready) applySkin(); }, [ready, paint, bgu]);
   if (!ready) return html`<div class="splash">OTOGRAPH</div>`;
   const S = SCR[route.name] || Home, low = (route.name === 'play' || route.name === 'editor') && (route.test?.song || songById(route.song))?.audio.type === 'youtube'; // YouTube のプレイヤーに、お知らせを重ねない
-  const sea = id === 'abyss' && (route.name === 'select' || route.name === 'result' || (route.name === 'home' && homeUI === 'skin'));
-  return html`${sea ? html`<${Sea} key="sea" at=${route.name} />` : null}<div id="ui" key="ui" class=${lay}><${S} key=${route.k || route.name} route=${route} lay=${lay} /></div>${SKINS[id].rich && !low && ['home', 'select', 'play', 'result'].includes(route.name) ? html`<${Wipe} key=${'w' + (route.k || route.name)} kind=${id} />` : null}<div class=${'toasts' + (low ? ' low' : '')} role="status" aria-live="polite">${toasts.map((t) => html`<div key=${t.id} class=${'toast ' + t.kind}>${t.text}</div>`)}</div>${dialog ? html`<${Dialog} key=${dialog.id} d=${dialog} />` : null}`;
+  const sea = ['home', 'select', 'result'].includes(route.name) || !SCR[route.name];
+  return html`${sea ? html`<${Sea} key="sea" at=${route.name} />` : null}<div id="ui" key="ui" class=${lay}><${S} key=${route.k || route.name} route=${route} lay=${lay} /></div>${!low && ['home', 'select', 'play', 'result'].includes(route.name) ? html`<${Wipe} key=${'w' + (route.k || route.name)} />` : null}<div class=${'toasts' + (low ? ' low' : '')} role="status" aria-live="polite">${toasts.map((t) => html`<div key=${t.id} class=${'toast ' + t.kind}>${t.text}</div>`)}</div>${dialog ? html`<${Dialog} key=${dialog.id} d=${dialog} />` : null}`;
+}
+
+/** オフライン用の仕組みを入れる。置いてある版が新しくなっていたら、ホームにいるときに入れ替えて、1度だけ開き直す(遊んでいる間・作っている間は待つ)。 */
+async function watchUpdate() {
+  const sw = navigator.serviceWorker, old = !!sw.controller, reg = await sw.register('./sw.js'); if (!old) return; let asked = 0;
+  const free = () => get().route.name === 'home' && !get().dialog, mark = (v) => { try { const o = +sessionStorage.getItem('og-swap') || 0; if (v) sessionStorage.setItem('og-swap', String(v)); return o; } catch { return 0; } };
+  sw.addEventListener('controllerchange', () => { if (asked && free()) location.reload(); });
+  setInterval(() => { if (reg.waiting && !asked && free() && Date.now() - mark() > 6e4) { asked = Date.now(); mark(asked); reg.waiting.postMessage('swap'); } }, 2500);
 }
 
 async function main() {
@@ -39,10 +47,10 @@ async function main() {
   document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false }); document.addEventListener('contextmenu', (e) => { if (!/INPUT|TEXTAREA/.test(e.target.tagName)) e.preventDefault(); });
   document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
   addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer?.files?.length && get().route.name !== 'play') importFiles([...e.dataTransfer.files]); });
-  await boot(); initGfx(document.getElementById('gl')); G.onCrash = () => home();
+  setNumFont(SKIN.num); await boot(); initGfx(document.getElementById('gl')); G.onCrash = () => home();
   if (G.err) { document.getElementById('app').innerHTML = ''; const d = document.createElement('div'); d.className = 'splash'; d.textContent = 'このブラウザは WebGL2 に対応していないため、動かせません。Chrome・Safari・Edge・Firefox の新しい版で開いてください。'; document.body.append(d); return; }
   importFromHash(); addEventListener('hashchange', importFromHash);
-  if (!window.claude && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});
+  if (!window.claude && 'serviceWorker' in navigator && location.protocol === 'https:') watchUpdate().catch(() => {});
   window.__og = { G, get }; // 動作確認用
 }
 main();

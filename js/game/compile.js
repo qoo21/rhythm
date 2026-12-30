@@ -1,8 +1,9 @@
 // 譜面(編集用データ)を、プレイ中に高速に扱える形へ変換する。
-import { ease, hash1, lastLE, rng } from '../core/util.js';
+import { ease, hash1, rng } from '../core/util.js';
 import { Timing, TPB } from '../core/timing.js';
 import { compileExpr } from '../core/expr.js';
 import { hasGrad, stopsOf } from '../core/grad.js';
+import { flipDir, realDir } from '../core/dir.js';
 import { END_NONE, END_SELF, MOVE_VARS, REV_EV, SPEC_EV } from '../spec/model.js';
 import { Channels, Scroll } from './channels.js';
 
@@ -126,10 +127,11 @@ function compilePart(chart, spec, opts, G, part, from, to) {
     if (!ty) { missing.add(n0.k); ty = fallback; }
     const d = ty.def, long = d.long && n0.p?.length > 0;
     const n = { ...n0, x: X(n0.x, n0.w), p: long ? n0.p.map((q) => ({ ...q, x: X(q.x, q.w) })) : null };
-    const layer = Math.min(n.y || 0, scrolls.length - 1), sc = scrolls[layer], t = timing.sec(n.t);
+    const layer = Math.min(n.y || 0, scrolls.length - 1), sc = scrolls[layer], t = timing.sec(n.t), aim = (v) => (typeof v === 'number' ? (opts.mirror ? flipDir(v) : v) : null), aimH = aim(long ? n.v?.hdir ?? n.v?.dir : n.v?.dir);
     const r = {
-      id: n0.i, i: 0, ty, d, long, line: Math.min(n.n || 0, nL - 1), layer, tick: n.t, t, x: n.x, w: n.w, pos: sc.pos(t), spd: n.v?.speed ?? 1, val: n.v?.v ?? 0, dir: n.v?.dir ?? null, rnd: hash1(n.t * 31 + Math.round(n.x * 97)),
-      hd: d, td: null, hty: ty, tty: null, seg: part, jl: 0, jr: 0, grad: null, hideTo: -Infinity, sy: spec.stage.kind === 'scan' ? scanY(timing, spec, t) : 0,
+      id: n0.i, i: 0, ty, d, long, line: Math.min(n.n || 0, nL - 1), layer, tick: n.t, t, x: n.x, w: n.w, pos: sc.pos(t), spd: n.v?.speed ?? 1, val: n.v?.v ?? 0, dir: aim(n.v?.dir), hdir: realDir(aimH, d.diag), rnd: hash1(n.t * 31 + Math.round(n.x * 97)),
+      hd: d, td: null, // dir: 終点(短いノーツではそのもの)のはじく向き、hdir: 長いノーツの始点の向き
+      hty: ty, tty: null, seg: part, jl: 0, jr: 0, grad: null, hideTo: -Infinity, sy: spec.stage.kind === 'scan' ? scanY(timing, spec, t) : 0,
       t1: t, pos1: 0, S: null, state: 0, hitT: 0, holding: false, touch: null, items: [], count: 0, need: 0, graceT: -1, dead: false, lastHold: -9, fx: 0,
     };
     r.pos1 = r.pos;
@@ -144,8 +146,8 @@ function compilePart(chart, spec, opts, G, part, from, to) {
         const it = add('mash', n.t, 'mash', ty.headWin, d.weight, n.x, n.w, ty.area, d.combo);
         it.t1 = r.t1; r.need = Math.max(1, Math.round(n.v?.count ?? (r.t1 - r.t) * d.mashRate));
       } else {
-        const H = endOf(n.h || d.headAs, ty), Z = endOf(n.z || d.tailAs, ty), h = H?.def; r.hty = H; r.hd = h || null;
-        if (h && h.trig !== 'none' && h.trig !== 'avoid') headItem(add('head', n.t, h.trig, H.headWin, h.weight, n.x, n.w, H.area, h.combo, false, h), h, r);
+        const H = endOf(n.h || d.headAs, ty), Z = endOf(n.z || d.tailAs, ty), h = H?.def; r.hty = H; r.hd = h || null; if (h) r.hdir = realDir(aimH, h.diag);
+        if (h && h.trig !== 'none' && h.trig !== 'avoid') headItem(add('head', n.t, h.trig, H.headWin, h.weight, n.x, n.w, H.area, h.combo, false, h), h, aimH);
         const used = new Set([n.t, te]);
         if (d.hold !== 'free') {
           if (d.relay) for (const q of n.p.slice(0, -1)) if (q.k !== 'shape' && !used.has(q.t)) { used.add(q.t); const c = q.k === 'on' ? pathAt(n, q.t) : q; add('relay', q.t, 'touch', ty.bin, d.tickWeight, c.x, c.w, ty.bodyArea, d.combo, true).hide = q.k === 'hide'; }
@@ -157,14 +159,14 @@ function compilePart(chart, spec, opts, G, part, from, to) {
         const q = n.p[n.p.length - 1];
         if (Z && Z !== ty) { // 終点を別のノーツにする
           const z = Z.def; r.td = z; r.tty = Z; r.tail = { x: q.x, w: q.w, t: r.t1 };
-          if (z.trig !== 'none' && z.trig !== 'avoid') headItem(add('tail', te, z.trig, Z.headWin, z.weight, q.x, q.w, Math.max(Z.area, ty.bodyArea), z.combo, false, z), z, r);
+          if (z.trig !== 'none' && z.trig !== 'avoid') headItem(add('tail', te, z.trig, Z.headWin, z.weight, q.x, q.w, Math.max(Z.area, ty.bodyArea), z.combo, false, z), z, r.dir);
         } else if (Z && d.tail !== 'none') {
           const it = add('tail', te, d.tail === 'keep' ? 'touch' : d.tail, ty.tailWin, d.weight, q.x, q.w, Math.max(ty.area, ty.bodyArea), d.combo);
-          if (d.tail === 'flick') { it.dir = r.dir ?? d.tailDir; it.dirRule = d.dirRule; }
+          if (d.tail === 'flick') { it.dir = realDir(r.dir, d.diag) ?? d.tailDir; it.dirRule = d.dirRule; }
         }
       }
     } else if (d.trig !== 'none') {
-      if (d.trig === 'avoid') { const it = add('mine', n.t, 'avoid', ty.headWin, 0, n.x, n.w, Math.min(ty.area, 0), false); it.mineE = ty.headWin.E[0]; it.mineL = ty.headWin.L[0]; } else headItem(add('head', n.t, d.trig, ty.headWin, d.weight, n.x, n.w, ty.area, d.combo), d, r);
+      if (d.trig === 'avoid') { const it = add('mine', n.t, 'avoid', ty.headWin, 0, n.x, n.w, Math.min(ty.area, 0), false); it.mineE = ty.headWin.E[0]; it.mineL = ty.headWin.L[0]; } else headItem(add('head', n.t, d.trig, ty.headWin, d.weight, n.x, n.w, ty.area, d.combo), d, r.dir);
     }
     r.hasHead = r.items.some((q) => q.kind === 'head' || q.kind === 'mash'); r.hasTail = r.items.some((q) => q.kind === 'tail' || q.kind === 'mash');
     notes.push(r);
@@ -195,10 +197,7 @@ function compilePart(chart, spec, opts, G, part, from, to) {
   return { chart, spec, timing, types, chan, scrolls, lines, notes, items, sims, bars, layers: chart.layers, weight: weight || 1, combo, end: maxEnd, endTick: last, baseBpm, errors, top, maxWin: Math.max(0.05, ...[...types.values()].map((t) => Math.max(t.headWin.maxE, t.headWin.maxL, t.tailWin.maxE, t.tailWin.maxL, t.bin.maxE))) };
 }
 
-function headItem(it, d, r) {
-  it.fingers = d.fingers; it.dirRule = d.dirRule;
-  it.dir = r.dir ?? d.dir;
-}
+function headItem(it, d, dir) { it.fingers = d.fingers; it.dirRule = d.dirRule; it.dir = realDir(dir, d.diag) ?? d.dir; }
 /** 同じ時刻に、すき間なく隣り合うノーツに印をつける(描くときに、間をあけて2つに見せる)。 */
 function joins(N) {
   for (let i = 0; i < N.length;) {

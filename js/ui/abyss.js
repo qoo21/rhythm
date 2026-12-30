@@ -1,4 +1,4 @@
-// ABYSS。深い海の中で、泡と真珠を選ぶデザイン。ホーム・曲選び・結果・プレイヤー情報の部品。
+// 深い海の中で、泡と真珠を選ぶ画面。ホーム・曲選び・結果・プレイヤー情報の部品と、画面が替わるときの幕。
 // 大きさの基準は --m(もとの絵 1560×720、縦は 780×1688 の1画素が、この画面で何pxか)。並べ方は css/abyss.css。
 import { comma, hexRgb, signed } from '../core/util.js';
 import { audio } from '../audio/engine.js';
@@ -46,17 +46,17 @@ function Wave() {
 }
 /** 最後に選んだ曲。押すと、すぐその譜面を遊べる。 */
 function Pill({ song, open }) {
-  const last = useApp((s) => s.settings.last), c = song?.charts.find((x) => x.id === last?.chart) || song?.charts[0], [on, set] = useState(!!G.beat); useEffect(() => { const t = setInterval(() => set(!!G.beat), 400); return () => clearInterval(t); }, []); if (!song || !c) return null;
-  return html`<button type="button" class="abpill" aria-label=${`続けて遊ぶ: ${song.title} ${c.name} ${c.level}`} title="この曲をすぐ遊ぶ" onClick=${click(() => { stopPreview(); open(['play', { song: song.id, chart: c.id }]); }, 'decide')}><img src=${jacketUrl(song, 128)} alt="" draggable="false" /><span class="n"><small>${on ? 'Now playing' : 'Play again'}</small><b>${song.title}</b></span><${Wave} /><span class="ablv" style=${`--d:${c.color};color:${ink(c.color)}`}>${c.level}</span><${Ph} n="play" /></button>`;
+  const last = useApp((s) => s.settings.last), auto = useApp((s) => s.settings.autoPlay), c = song?.charts.find((x) => x.id === last?.chart) || song?.charts[0], [on, set] = useState(!!G.beat); useEffect(() => { const t = setInterval(() => set(!!G.beat), 400); return () => clearInterval(t); }, []); if (!song || !c) return null;
+  return html`<button type="button" class="abpill" aria-label=${`続けて遊ぶ: ${song.title} ${c.name} ${c.level}`} title="この曲をすぐ遊ぶ" onClick=${click(() => { stopPreview(); open(['play', { song: song.id, chart: c.id }]); }, 'decide')}><img src=${jacketUrl(song, 128)} alt="" draggable="false" /><span class="n"><small>${auto ? 'Play again (auto)' : on ? 'Now playing' : 'Play again'}</small><b>${song.title}</b></span><${Wave} /><span class="ablv" style=${`--d:${c.color};color:${ink(c.color)}`}>${c.level}</span><${Ph} n="play" /></button>`;
 }
 /** 左上の、レベル・名前・レート。押すと成績が開く。 */
 function Who({ onClick }) { const st = useApp(), c = careerNow(st), nm = st.settings.player || 'PLAYER'; return html`<button type="button" class="abwho" onClick=${click(onClick)} title="プレイヤー情報" aria-label=${`プレイヤー情報。${nm}、レベル${c.lv}、レート${c.rating.toFixed(2)}`}><span class="abo" style=${`--p:${(c.into / c.need).toFixed(3)}`}><i>${c.lv}</i></span><span class="n"><b>${nm}</b><small>Rating<b>${c.rating.toFixed(2)}</b></small></span></button>`; }
-export function AbyssHome({ it, hot, hit, open, song, theme, children }) {
+export function AbyssHome({ it, hot, hit, open, song, children }) {
   const M = useM(), [prof, setProf] = useState(false);
   useEffect(() => { let on = true; const off = audio.onState((s) => { if (s === 'running' && on && song && get().route.name === 'home') preview(song); }); return () => { on = false; off?.(); }; }, [song?.id]); // 最初に触れたときから曲を流す
   const B = (i, r, k, ic, t, s, cls) => html`<${Bub} ...${it(i)} r=${r} k=${k} ic=${ic} t=${t} s=${s} cls=${`${cls} ${hot === i ? 'hot' : ''} ${hit === i ? 'hit' : ''}`} aria-label=${['遊ぶ', '譜面を描く', '仕様を作る'][i]} title=${['曲をえらんで遊ぶ', '好きな曲の譜面を作る', 'レーンやノーツから、自分の音ゲーを作る'][i]} />`;
   return html`<main class=${`scr home ab abH ${M.cls}`} style=${M.style}><i class="abdim"></i><h1 class="ablogo" aria-label="OTOGRAPH">otograph</h1><${Who} onClick=${() => setProf(true)} />
-    <nav class="abtl" aria-label="その他"><${Tool} n="help" t="使い方" l="HELP" onClick=${click(() => open(['help']))} /><${Tool} n="timing" t="タイミング調整" l="TIMING" onClick=${click(() => open(['calib']))} /><${Tool} n="theme" t="画面のデザイン" l="THEME" onClick=${click(theme)} /><${Tool} n="gear" t="設定" l="OPTIONS" onClick=${click(() => open(['settings']))} /></nav>
+    <nav class="abtl" aria-label="その他"><${Tool} n="help" t="使い方" l="HELP" onClick=${click(() => open(['help']))} /><${Tool} n="timing" t="タイミング調整" l="TIMING" onClick=${click(() => open(['calib']))} /><${Tool} n="gear" t="設定" l="OPTIONS" onClick=${click(() => open(['settings']))} /></nav>
     <div class="bubs">${B(0, 186, PINK, 'play', 'PLAY', 'Select a track', 'b-play')}${B(2, 92, LILAC, 'custom', 'CUSTOM', '', 'b-spec')}${B(1, 104, SKY, 'create', 'CREATE', '', 'b-edit')}<${Bub} r=${70} k=${MINT} ic="plus" t="IMPORT" cls="b-imp" aria-label="読み込みと書き出し" title="曲や譜面の読み込みと書き出し" onClick=${click(() => open(['library']))} /></div>
     <${Pill} song=${song} open=${open} />${children}${prof ? html`<${Profile} onClose=${() => setProf(false)} />` : null}</main>`;
 }
@@ -94,13 +94,14 @@ export function Pearls({ song, chart, best, pickC, edit, addC, room = 520 }) {
   return html`<div class="abprl" ref=${ref} role="tablist" aria-label="譜面" style=${`--z:${k.toFixed(3)}`}><div class="abpin" style=${`--w:${full}`}><svg viewBox=${`0 0 ${full} ${S * 2 + 70}`} aria-hidden="true"><path d=${path} /></svg>${P.map(({ c, r, x: px }) => (c ? html`<button type="button" role="tab" key=${c.id} aria-selected=${c === chart ? 'true' : 'false'} aria-label=${`${c.name} ${c.level}`} title=${c.name} class=${`abpr ${c === chart ? 'on' : ''} ${lampOf(best[c.id])}`} style=${`--d:${c.color};--x:${px.toFixed(1)};--y:${(Y(px) + S).toFixed(1)};--r:${r};--s:${(r === S ? 56 : 36) * ([...String(c.level)].length > 2 ? 0.74 : 1)};color:${ink(c.color)}`} onClick=${click(() => pickC(c), 'uiMove')}>${c.level}<i></i></button>` : html`<button type="button" key="add" class="abpr add" title="新しい譜面" aria-label="新しい譜面" style=${`--x:${px.toFixed(1)};--y:${(Y(px) + S).toFixed(1)};--r:${r};--s:36`} onClick=${click(addC)}><${Ph} n="plus" /></button>`))}</div></div>`;
 }
 /** 曲選びの、一覧と曲名のほか。 */
-export function AbyssDetail({ song, chart, best, near, edit, lack, main, pickC, addC, fav, onFav, onMore, hit }) {
+export function AbyssDetail({ song, chart, best, near, edit, lack, main, pickC, addC, fav, onFav, onMore, hit, auto, onAuto }) {
   const b = chart && !edit ? best[chart.id] : null, lamp = lampOf(b), st = useStats(edit ? chart : null), sp = chart ? specIds(chart).map((id) => specById(id).name) : [];
   return html`<${Big} song=${song} chart=${chart} near=${near} fav=${fav} onFav=${onFav} onMore=${onMore} />
     <section class="abrgt" aria-label="難易度と記録"><${Pearls} song=${song} chart=${chart} best=${best} pickC=${pickC} edit=${edit} addC=${addC} /><p class="abdn">${chart ? html`<b>${chart.name}</b><small>${sp.join('　')}</small>` : html`<b>NO CHART</b><small>まだ譜面がありません</small>`}</p>
     <div class="abbst">${edit ? html`<small>Notes</small><b>${st ? comma(st.count) : '---'}</b><small class="b2">Peak<b>${st ? st.peak : '--'}</b>/s</small>` : html`<small>Best score</small><b>${b ? comma(b.score) : html`<i>-------</i>`}</b><span class=${'abrk ' + lamp}>${b ? b.rank : ''}</span><em class=${lamp}>${LAMP[lamp]}</em>`}</div>
     ${lack ? html`<p class="ablk" title=${song.audio.fileName}>音声を選ぶと遊べます${song.audio.fileName ? html`<small>${song.audio.fileName}</small>` : null}</p>` : null}
-    <${Bub} r=${128} k=${edit ? SKY : lack ? MINT : PINK} ic=${edit ? 'create' : lack ? 'folder' : 'play'} t=${edit ? 'EDIT' : lack ? 'AUDIO' : 'PLAY'} cls=${'abgo ' + (hit ? 'hit' : '')} aria-label=${edit ? '編集する' : lack ? '音声を選ぶ' : '遊ぶ'} disabled=${!chart} onClick=${main} /></section>`;
+    <${Bub} r=${128} k=${edit ? SKY : lack ? MINT : PINK} ic=${edit ? 'create' : lack ? 'folder' : 'play'} t=${edit ? 'EDIT' : lack ? 'AUDIO' : 'PLAY'} s=${auto && !lack ? 'Auto play' : ''} cls=${'abgo ' + (hit ? 'hit' : '')} aria-label=${edit ? '編集する' : lack ? '音声を選ぶ' : auto ? '自動演奏で見る' : '遊ぶ'} disabled=${!chart} onClick=${main} />
+    ${edit ? null : html`<button type="button" role="switch" aria-checked=${auto ? 'true' : 'false'} aria-label="オート(自動演奏)" title="オート(自動演奏)を切り替える" class=${'abauto ' + (auto ? 'on' : '')} onClick=${click(onAuto)}><b>AUTO</b><small>${auto ? 'ON' : 'OFF'}</small></button>`}</section>`;
 }
 /** 一覧の1曲。 */
 export const AbyssCell = ({ s, name, best, fav }) => { const c = s.charts.find((x) => x.name === name) || s.charts[0], l = lampOf(c && best[c.id]); return html`<span class="in"><span class="jw"><img src=${jacketUrl(s, 256)} alt="" draggable="false" loading="lazy" /></span><span class="n"><b>${s.title}</b>${c ? html`<small style=${`--d:${c.color}`}>${c.level}</small>` : null}${fav ? html`<${Ph} n="star" />` : null}${l === 'fc' || l === 'ap' ? html`<i class=${'ablm ' + l}></i>` : null}</span></span>`; };
@@ -130,4 +131,10 @@ export function AbyssResult({ song, chart, spec, r, better, old, unsaved, adv, a
       <h3>TIMING<small>${signed(r.mean, 1)}ms　±${r.sd.toFixed(1)}</small></h3><canvas class="graph" ref=${cv}></canvas>${adv ? html`<p class="abad">${adv}</p>` : null}${spec.life.on ? html`<h3>LIFE</h3><canvas class="graph ablf" ref=${lf}></canvas>` : null}</section>
     <nav class="abtl"><${Tool} n="home" t="ホームへ" l="HOME" onClick=${click(toHome)} /><${Tool} n="image" t="結果の画像を保存" l="SAVE" onClick=${click(save)} /></nav>
     <footer class="abrf"><${Bub} r=${84} k=${SKY} ic="retry" t="RETRY" cls="b-re" aria-label="もう一度" onClick=${click(again)} /><${Bub} r=${112} k=${PINK} ic="next" t="NEXT" cls="b-nx" aria-label="曲をえらぶ" onClick=${click(toSelect)} /></footer></main>`;
+}
+
+/** 画面が替わるときの幕。泡がのぼって、新しい画面を見せる。 */
+export function Wipe() {
+  const [on, set] = useState(true); useEffect(() => { const t = setTimeout(() => set(false), 620); return () => clearTimeout(t); }, []); if (!on || !get().settings.motion) return null;
+  return html`<div class="wipe" aria-hidden="true">${Array.from({ length: 16 }, (_, i) => html`<i key=${i} style=${`--i:${i};--p:${((i * 37 + 11) % 100) / 100};--q:${((i * 61 + 29) % 100) / 100}`}></i>`)}</div>`;
 }

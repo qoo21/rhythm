@@ -1,7 +1,8 @@
 // 最初から入っている仕様と、部品の見本(ノーツ・ギミック)。
 // どれも特別扱いはなく、仕様エディタで作れるものだけでできている。
-import { clone } from '../core/util.js';
-import { COLORS as C, normEvent, normNote, normSpec } from './model.js';
+import { clone, uid } from '../core/util.js';
+import { COLORS as C, normEvent, normNote, normSpec, remapSpec, specIds } from './model.js';
+import { STD12 } from './std12.js';
 
 const P = (id, name, def, min, max, step = 0.01) => ({ id, name, def, min, max, step });
 const out = (target, op, expr) => ({ target, op, expr });
@@ -67,13 +68,16 @@ export const NOTE_LIB = [
 const nt = (id, o = {}) => { const { hint, ...n } = clone(NOTE_LIB.find((x) => x.id === id)); return { ...n, ...o, look: { ...n.look, ...(o.look || {}), body: { ...(n.look.body || {}), ...(o.look?.body || {}) } } }; };
 
 const RAW = [
+  STD12,
+  { ...STD12, id: 'std12b', old: true, name: 'スタンダード3D(もとの形)', note: 'preset.json を別の仕様に替えたときも、前からある譜面を同じ形のまま遊ぶために残している。' },
+  // 前の版の標準の仕様。これで作った譜面があるときだけ、一覧に出す
   {
-    id: 'std12', name: 'スタンダード3D', note: '12分割のレーンに、好きな幅のノーツを置ける標準仕様。タップ・スライド・フリック・なぞりが基本。',
+    id: 'std12a', old: true, name: 'スタンダード3D(以前の形)', note: '前の版で標準だった仕様。前に作った譜面を、同じ形のまま遊ぶために残している。',
     stage: { kind: 'plane', lanes: 12, snap: 1, div: 2, persp: 6 },
     notes: ['tap', 'ex', 'slide', 'slideF', 'flick', 'trace', 'hold', 'mine', 'guide'].map((k) => nt(k)), events: ev(...STD),
   },
   {
-    id: 'std12x', name: 'スタンダード3D＋強調', note: '標準仕様に、黄色い強調ノーツと、緑・黄2色のスライドとガイド線を足したもの。画像から読み取った譜面はこの仕様になる。',
+    id: 'std12x', old: true, name: 'スタンダード3D＋強調(以前の形)', note: '前の版で、画像から読み取った譜面に使っていた仕様。',
     stage: { kind: 'plane', lanes: 12, snap: 1, div: 2, persp: 6 },
     notes: [
       nt('tap'), nt('ex', { id: 'crit', name: '強タップ', hint: '', best: false, w: 3, weight: 2 }),
@@ -155,8 +159,24 @@ const RAW = [
 ];
 
 let cache = null;
-/** 標準仕様の一覧(id → Spec)。 */
-export function presets() { if (!cache) cache = RAW.map((r) => ({ ...normSpec({ author: 'OTOGRAPH', ...r }), builtin: true })); return cache; }
+const build = (r) => ({ ...normSpec({ author: 'OTOGRAPH', ...r }), builtin: true, old: !!r.old });
+/** 標準仕様の一覧(id → Spec)。先頭が「スタンダード3D」。 */
+export function presets() { if (!cache) cache = RAW.map(build); return cache; }
 export const presetById = (id) => presets().find((p) => p.id === id) || null;
+/** 置いてある preset.json の中身で、標準の仕様を差し替える。仕様が1つなら「スタンダード3D」になる。
+ *  一覧([ … ])なら、1つめがスタンダード3D、2つめからは、同じ id の標準の仕様(key4 など)と入れ替わるか、新しく加わる。 */
+export function usePresetFile(o) {
+  const L = (Array.isArray(o) ? o : Array.isArray(o?.specs) ? o.specs : [o]).filter((s) => s && typeof s === 'object' && s.stage && Array.isArray(s.notes) && s.notes.length).slice(0, 60); if (!L.length) throw new Error('仕様が入っていません');
+  const P = presets(); L.forEach((s, i) => { const id = i ? (typeof s.id === 'string' && s.id && s.id !== 'std12' ? s.id : uid('p')) : 'std12', n = build({ ...s, id, old: false }), k = P.findIndex((p) => p.id === id); if (k >= 0) P[k] = n; else P.push(n); }); return L.length;
+}
+/** 前からある譜面を、同じ形のまま遊べるようにする。今の標準の仕様に無い種類を使っているか、レーンからはみ出す譜面は、合う「前の形」につなぎ直す。 */
+export function keepOld(song) {
+  const ids = (p, k) => new Set(p[k].map((q) => q.id)), now = presetById('std12'), N = ids(now, 'notes'), E = ids(now, 'events'), O = ['std12b', 'std12a'].map((id) => { const p = presetById(id); return { id, n: ids(p, 'notes'), e: ids(p, 'events') }; });
+  const to = (c) => {
+    const P = specIds(c); if (!P.includes('std12')) return null; const K = [...new Set(c.notes.flatMap((n) => [n.k, n.h, n.z]))], V = [...new Set(c.events.map((e) => e.k))], wide = P.length === 1 && c.notes.some((n) => n.x + n.w > now.stage.lanes + 0.01), hit = (o) => K.filter((k) => o.n.has(k)).length * 100 + V.filter((k) => o.e.has(k)).length;
+    return O.filter((o) => wide || K.some((k) => !N.has(k) && o.n.has(k)) || V.some((k) => !E.has(k) && o.e.has(k))).sort((a, b) => hit(b) - hit(a))[0]?.id || null;
+  }, T = song.charts.map(to);
+  return T.some(Boolean) ? { ...song, charts: song.charts.map((c, i) => (T[i] ? remapSpec(c, 'std12', T[i]) : c)) } : song;
+}
 export const noteSample = (id) => { const { hint, ...n } = NOTE_LIB.find((x) => x.id === id); return normNote(n); };
 export const eventSample = (id) => { const { hint, ...n } = EVENT_LIB.find((x) => x.id === id); return normEvent(n); };

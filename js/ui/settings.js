@@ -4,37 +4,31 @@ import { SE_LIST } from '../audio/se.js';
 import { audio, perf } from '../audio/engine.js';
 import { SilentMusic } from '../audio/sources.js';
 import { usage } from '../core/storage.js';
-import { DEF_SETTINGS, ENV, VERSION, ask, back, get, go, setting, toast, useApp } from './store.js';
-import { Btn, Icon, Row, Seg, Select, Slider, Text, Toggle, click, html, pickFile, useEffect, useRef, useState } from './kit.js';
+import { DEF_SETTINGS, ENV, VERSION, ask, back, get, go, pickSpecs, setting, toast, useApp } from './store.js';
+import { Btn, Icon, Row, Seg, Select, Slider, Text, Toggle, click, html, useEffect, useRef, useState, useTabs } from './kit.js';
 import { G, applyFps, vs } from './gfx.js';
 import { stopPreview } from './music.js';
-import { HomePicker, SkinCards } from './homes.js';
-import { BgPicker } from './thumbs.js';
 import { PaintTab } from './paintui.js';
-import { D_BG, paintOf, saveImage, setPaint } from './paint.js';
 
 export const lr = (v) => (Math.abs(v) < 0.005 ? '中央' : (v < 0 ? '左へ ' : '右へ ') + Math.round(Math.abs(v) * 100));
 const pct = (v) => Math.round(v * 100) + '%', x2 = (v) => v.toFixed(2) + '倍';
 export function SettingsScreen({ route }) {
-  const s = useApp((x) => x.settings), [tab, setTab] = useState(route.tab || 'look'), [u, setU] = useState(null), S = (k) => (v) => setting({ [k]: v });
-  useEffect(() => { G.cover = true; stopPreview(); audio.unlock(); usage().then(setU); const k = (e) => e.key === 'Escape' && !get().dialog && back(); addEventListener('keydown', k); return () => { G.cover = false; removeEventListener('keydown', k); }; }, []);
-  const pickBg = async (v) => { if (v !== 'user' || paintOf().bgPlay?.key) return setting({ bgScene: v }); const f = (await pickFile('image/*'))[0]; if (!f) return; try { const r = await saveImage(f); setPaint({ bgPlay: { ...D_BG, ...r } }); setting({ bgScene: 'user' }); } catch (e) { toast(e.message, 'err', 5000); } };
-  const T = [['look', 'layers', 'THEME', '画面のデザイン'], ['paint', 'palette', 'COLOR', '色と背景'], ['play', 'play', 'PLAY', 'あそび方'], ['view', 'eye', 'VIEW', '見え方'], ['snd', 'music', 'SOUND', '音'], ['time', 'wave', 'TIMING', 'ズレの補正'], ['key', 'key', 'CONTROL', 'キー・操作'], ['perf', 'bolt', 'QUALITY', '動作の軽さ'], ['data', 'folder', 'DATA', 'データと規約']];
-  return html`<div class="scr solid"><header class="bar"><${Btn} icon="back" title="戻る" onClick=${() => back()} /><h1>OPTIONS</h1></header><div class="pane"><nav class="tabs">${T.map(([k, i, t, j]) => html`<button type="button" key=${k} class=${tab === k ? 'on' : ''} title=${j} aria-label=${j} aria-current=${tab === k ? 'page' : undefined} onClick=${click(() => setTab(k))}><${Icon} n=${i} s="18" />${t}</button>`)}</nav><div class="pbody"><div class="in">
+  const s = useApp((x) => x.settings), [tab, setTab] = useState(route.tab || 'play'), [u, setU] = useState(null), S = (k) => (v) => setting({ [k]: v });
+  useEffect(() => { stopPreview(); audio.unlock(); usage().then(setU); const k = (e) => e.key === 'Escape' && !get().dialog && back(); addEventListener('keydown', k); return () => { removeEventListener('keydown', k); }; }, []);
+  const T = [['play', 'play', 'PLAY', 'あそび方'], ['view', 'eye', 'VIEW', '見え方'], ['paint', 'palette', 'COLOR', '背景と色'], ['snd', 'music', 'SOUND', '音'], ['time', 'wave', 'TIMING', 'ズレの補正'], ['key', 'key', 'CONTROL', 'キー・操作'], ['perf', 'bolt', 'QUALITY', '動作の軽さ'], ['data', 'folder', 'DATA', 'データと規約']];
+  return html`<div class="scr solid"><header class="bar"><${Btn} icon="back" title="戻る" onClick=${() => back()} /><h1>OPTIONS</h1></header><div class="pane"><nav class="tabs" ref=${useTabs(tab)}>${T.map(([k, i, t, j]) => html`<button type="button" key=${k} class=${tab === k ? 'on' : ''} title=${j} aria-label=${j} aria-current=${tab === k ? 'page' : undefined} onClick=${click(() => setTab(k))}><${Icon} n=${i} s="18" />${t}</button>`)}</nav><div class="pbody"><div class="in">
   ${tab === 'play' ? html`<h2>Pause & life</h2>
     <${Row} label="一時停止ボタン" hint="プレイ中に当たって止まるのを防ぎます"><${Seg} label="一時停止ボタン" value=${s.pauseMode} onChange=${S('pauseMode')} options=${[['double', '2回タップ'], ['hold', '長押し'], ['tap', '1回タップ']]} /><//>
     <${Row} label="再開するときに戻る長さ"><${Slider} label="再開時に戻る秒数" value=${s.rewind} min=${0} max=${4} step=${0.5} unit="秒" onChange=${S('rewind')} reset=${1.5} /><//>
     <${Row} label="YouTubeプレイヤーの位置" hint="横向き・PCのとき。縦向きでは上に出ます"><${Seg} label="YouTubeの位置" value=${s.ytPos} onChange=${S('ytPos')} options=${[['left', '左上'], ['right', '右上']]} /><//>
-    <${Row} label="ライフ0でも続ける" cls="tight"><${Toggle} label="ライフ0でも続ける" value=${s.noFail} onChange=${S('noFail')} /><//>
+    <${Row} label="ライフ0でも続ける" cls="tight"><${Toggle} label="ライフ0でも続ける" value=${s.noFail} onChange=${S('noFail')} /><//>${!ENV.pc ? null : html`
+    <${Row} label="プレイ中は全画面にする" hint="PCだけの設定です" cls="tight"><${Toggle} label="全画面" value=${s.fullPC} onChange=${S('fullPC')} /><//>`}
     <${Row} label="叩いたとき振動する" hint=${ENV.ios ? 'iPhone・iPadのブラウザは対応していません' : 'Androidのスマホで使えます'} cls="tight"><${Toggle} label="振動" value=${s.haptics} onChange=${S('haptics')} /><//>
     <${Row} label="初めてのノーツの取り方を見せる" hint="仕様ごとに、遊ぶ前に1回だけ出ます" cls="tight"><${Toggle} label="初めてのノーツの取り方を見せる" value=${s.intro} onChange=${(v) => setting(v ? { intro: true, seenHelp: {} } : { intro: false })} /><//>
     <h2>Touch</h2>
     <${Row} label="フリックの反応しやすさ" hint="上げると、小さく速い動きでも反応します"><${Slider} label="フリックの反応" value=${s.flickSens} min=${0.4} max=${2.5} step=${0.05} fmt=${x2} onChange=${S('flickSens')} reset=${1} /><//>
     <${Row} label="横の当たり判定を広げる" hint="指がずれても取れるようになります。単位はレーン"><${Slider} label="横の当たり判定" value=${s.areaAdd} min=${0} max=${2} step=${0.1} onChange=${S('areaAdd')} reset=${0} /><//>
     <h2>Charting</h2><${Row} label="自分の名前" hint="新しい譜面の「譜面制作者」に入ります"><${Text} label="自分の名前" value=${s.charter} max=${40} onChange=${S('charter')} /><//>` : null}
-  ${tab === 'look' ? html`<h2>Theme</h2><p>ホームから曲選び、結果まで、画面ごと替わります。</p><${SkinCards} rich cls="big" /><h2>Classic themes</h2><p>曲選び・結果・設定などの見た目です。ホームは下で別に選べます。</p><${SkinCards} cls="big" /><h2>Home only</h2><${HomePicker} list />
-    <h2>Play background</h2><${BgPicker} value=${s.bgScene} onChange=${pickBg} extra=${[['auto', 'おまかせ', '仕様か、画面のデザインに合わせる'], ['user', '自分の画像', paintOf(s).bgPlay ? '位置や明るさは COLOR で' : '写真やイラストを選ぶ'], ['plain', '無地', 'レーンだけを見せる']]} />
-    <${Row} label="背景の明るさ"><${Slider} label="背景の明るさ" value=${s.bg} min=${0} max=${2} step=${0.05} fmt=${pct} onChange=${S('bg')} reset=${1} /><//><${Row} label="背景の動きと画面のゆれ" hint="切ると、点滅とゆれが弱くなります" cls="tight"><${Toggle} label="動きの演出" value=${s.motion} onChange=${S('motion')} /><//>${!ENV.pc ? null : html`<${Row} label="プレイ中は全画面にする" hint="PCだけの設定です" cls="tight"><${Toggle} label="全画面" value=${s.fullPC} onChange=${S('fullPC')} /><//>`}` : null}
   ${tab === 'paint' ? html`<${PaintTab} start=${route.part} />` : null}
   ${tab === 'view' ? html`<h2>Stage</h2>
     <${Row} label="ノーツの厚み"><${Slider} label="ノーツの厚み" value=${s.noteSize} min=${0.5} max=${2} step=${0.05} fmt=${x2} onChange=${S('noteSize')} reset=${1} /><//>
@@ -44,6 +38,7 @@ export function SettingsScreen({ route }) {
     <${Row} label="レーンの傾き"><${Slider} label="レーンの傾き" value=${s.tilt} min=${0} max=${2} step=${0.05} fmt=${x2} onChange=${S('tilt')} reset=${1} /><//>
     <${Row} label="レーンの濃さ"><${Slider} label="レーンの濃さ" value=${s.lane} min=${0} max=${1.25} fmt=${pct} onChange=${S('lane')} reset=${1} /><//>
     <${Row} label="同時押しの線" cls="tight"><${Toggle} label="同時押しの線" value=${s.sim} onChange=${S('sim')} /><//><${Row} label="小節の線" cls="tight"><${Toggle} label="小節の線" value=${s.barline} onChange=${S('barline')} /><//>
+    <${Row} label="動きの演出" hint="切ると、くらげの泳ぎと、画面のゆれや点滅をおさえます" cls="tight"><${Toggle} label="動きの演出" value=${s.motion} onChange=${S('motion')} /><//>
     <h2>Text</h2><${Row} label="早い・遅いの表示" cls="tight"><${Toggle} label="早い遅い" value=${s.fastSlow} onChange=${S('fastSlow')} /><//><${Row} label="ズレをミリ秒で表示" cls="tight"><${Toggle} label="ミリ秒表示" value=${s.showMs} onChange=${S('showMs')} /><//><${Row} label="スコアの表示" cls="tight"><${Toggle} label="スコア" value=${s.score} onChange=${S('score')} /><//><${Row} label="コンボの表示" cls="tight"><${Toggle} label="コンボ" value=${s.combo} onChange=${S('combo')} /><//>
     <${Row} label="コンボの左右の位置"><${Slider} label="コンボの左右の位置" value=${s.comboX} min=${-0.5} max=${0.5} fmt=${lr} onChange=${S('comboX')} reset=${0} /><//><${Row} label="コンボの高さ"><${Slider} label="コンボの高さ" value=${-s.comboY} min=${-0.3} max=${0.3} fmt=${(v) => (v > 0 ? '+' : '') + Math.round(v * 100)} onChange=${(v) => setting({ comboY: -v })} reset=${0} /><//><${Row} label="コンボの大きさ"><${Slider} label="コンボの大きさ" value=${s.comboS} min=${0.4} max=${2} step=${0.05} fmt=${x2} onChange=${S('comboS')} reset=${1} /><//>
     <${Row} label="判定文字の左右の位置"><${Slider} label="判定文字の左右の位置" value=${s.judgeX} min=${-0.5} max=${0.5} fmt=${lr} onChange=${S('judgeX')} reset=${0} /><//><${Row} label="判定文字の高さ"><${Slider} label="判定文字の高さ" value=${-s.judgeY} min=${-0.3} max=${0.4} fmt=${(v) => (v > 0 ? '+' : '') + Math.round(v * 100)} onChange=${(v) => setting({ judgeY: -v })} reset=${0} /><//><${Row} label="判定文字の大きさ"><${Slider} label="判定文字の大きさ" value=${s.judgeS} min=${0.4} max=${2} step=${0.05} fmt=${x2} onChange=${S('judgeS')} reset=${1} /><//>` : null}
@@ -68,7 +63,7 @@ function Fps({ s }) {
 }
 
 function Keys() {
-  const { specs, settings: s } = useApp(), [id, setId] = useState('std12'), spec = specs.find((x) => x.id === id) || specs[0], cur = s.keys[id] || (spec.keys.length ? spec.keys : autoKeys(spec.stage.lanes)), [wait, setWait] = useState(null);
+  const { settings: s } = useApp(), specs = pickSpecs(), [id, setId] = useState('std12'), spec = specs.find((x) => x.id === id) || specs[0], cur = s.keys[id] || (spec.keys.length ? spec.keys : autoKeys(spec.stage.lanes)), [wait, setWait] = useState(null);
   useEffect(() => { if (!wait) return; const put = (c) => { const k = cur.map((a) => a.filter((x) => x !== c)); while (k.length < spec.stage.lanes) k.push([]); k[wait.i] = wait.add ? [...k[wait.i], c] : [c]; setting({ keys: { ...s.keys, [id]: k } }); if (wait.all && wait.i + 1 < spec.stage.lanes) setWait({ i: wait.i + 1, all: true }); else setWait(null); }, f = (e) => { e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape') setWait(null); else put(e.code); }; addEventListener('keydown', f, true); let old = [], on = true; const g = () => { if (!on) return; const p = [...(navigator.getGamepads?.() || [])].find(Boolean); if (p) { const c = p.buttons.map((b) => b.pressed), i = c.findIndex((v, q) => v && !old[q]); old = c; if (i >= 0) return put('Pad' + i); } requestAnimationFrame(g); }; g(); return () => { on = false; removeEventListener('keydown', f, true); }; }, [wait]);
   return html`<h2>Key bindings</h2><p>キーボードとゲームパッドのボタンを、レーンごとに決められます。1つのレーンに何個でも割り当てられます。</p><${Row} label="仕様"><${Select} label="仕様" value=${id} onChange=${(v) => { setId(v); setWait(null); }} options=${specs.map((x) => [x.id, x.name])} /><//>
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;margin:10px 0">${Array.from({ length: spec.stage.lanes }, (_, i) => html`<button type="button" key=${i} class=${'btn ' + (wait?.i === i ? 'main' : '')} style="flex-direction:column;gap:0;min-height:58px;padding:4px" onClick=${click((e) => setWait({ i, add: e.shiftKey }))}><small style="font-weight:400;font-size:13px">レーン${i + 1}</small><span>${wait?.i === i ? '押して…' : (cur[i] || []).map(keyName).join(' ') || '−'}</span></button>`)}</div>
@@ -79,7 +74,7 @@ function Keys() {
 // ---- タイミング調整 ----
 export function CalibScreen() {
   const s = useApp((x) => x.settings), [mode, setMode] = useState('tap'), [hits, setHits] = useState([]), [run, setRun] = useState(false), cv = useRef(null), R = useRef({ hits: [] });
-  useEffect(() => { G.cover = true; stopPreview(); return () => { G.cover = false; stop(); }; }, []);
+  useEffect(() => { stopPreview(); return () => { stop(); }; }, []);
   const BPM = 100, P = 60 / BPM, stop = () => { cancelAnimationFrame(R.current.raf); audio.stopScheduled(); R.current.on = false; setRun(false); };
   const start = async () => {
     await audio.unlock(); stop(); R.current = { hits: [], on: true, t0: perf() + 0.6, n: 0, src: new SilentMusic(999) }; setHits([]); setRun(true);

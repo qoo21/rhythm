@@ -1,12 +1,12 @@
 // 譜面画像 → 譜面データ。画素の配列だけを受け取るので、画面の外(Worker)でも動く。
-import { luma, findColumns, findRows, findLines, twice } from './layout.js';
+import { fault, luma, findColumns, findRows, findLines, twice } from './layout.js';
 import { timeMap, snapBeat } from './time.js';
 import { K, makeStrip, MG } from './strip.js';
 import { coverMask, findGems, findHaze, findNotes, hiddenFlicks, findRelays, findSeams } from './marks.js';
 import { buildMarks, splitTraces } from './build.js';
 import { clean, edgeMap } from './edges.js';
 import { hiddenRelays, repairTime, rowTable } from './repair.js';
-import { at, clusters, explore, improve, links, prepare, regions, solve } from './solve.js';
+import { at, clusters, evidence, explore, improve, links, prepare, regions, solve } from './solve.js';
 
 import { TICK } from './ticks.js';
 export { TICK };
@@ -16,22 +16,30 @@ const NAME = ['tap', 'crit', 'flick', 'green', 'trace', 'traceC'];
 export function read(im, { lanes = 12, beats = 4, sigs = null, step = () => {} } = {}) {
   step('列とレーンを探しています', 0.03); const src = im; let G = luma(im), cols = null, up = 1, bad = null; try { cols = findColumns(im, G, lanes); } catch (e) { bad = e; }
   // レーンの幅が狭い(縮小された)画像は、2倍にしてから読む
-  if (im.w * im.h < 9e6) { const im2 = twice(im), G2 = luma(im2); let c2 = null; try { c2 = findColumns(im2, G2, lanes); } catch { /* 元の大きさで読む */ } if (c2 && c2.score > 0.2 && c2.L < 19) { im = im2; G = G2; cols = c2; up = 2; } }
-  if (!cols || cols.score < 0.2) throw bad || new Error('レーンの線が見つかりませんでした。'); const rows = findRows(im, G, cols), Q = findLines(im, G, cols, rows), tm = timeMap(Q, { beats, sigs });
-  step('ノーツを読んでいます', 0.1); const st = makeStrip(im, cols, rows, tm), raw = findNotes(st), notes = splitTraces(st, raw), bl = tm.bars.map((b) => st.rowOf(b.r)); let rel = findRelays(st, notes, bl); const hid = hiddenFlicks(st, notes, rel); if (hid.length) { for (let i = notes.length - 1; i >= 0; i--) { const q = notes[i]; if (q.t >= 4 && hid.some((m) => q.r - m.r > 2 && q.r - m.r < 17 && q.x0 >= m.x0 - 0.3 && q.x1 <= m.x1 + 0.3)) notes.splice(i, 1); } notes.push(...hid); notes.sort((a, b) => a.r - b.r || a.x0 - b.x0); rel = findRelays(st, notes, bl); }
+  if (im.w * im.h < 9e6 && (!cols || cols.L < 9.6 || cols.q < 0.88)) { const im2 = twice(im), G2 = luma(im2); let c2 = null; try { c2 = findColumns(im2, G2, lanes); } catch (e) { bad = e.code === 'small' ? e : bad || e; } if (c2 && c2.L < 21 && (!cols || cols.L < 9.6 || c2.q > cols.q)) { im = im2; G = G2; cols = c2; up = 2; } }
+  if (!cols) throw bad; if (cols.L / up < 3.3) throw fault('small', '画像が縮小されすぎています。'); const rows = findRows(im, G, cols), Q = findLines(im, G, cols, rows), tm = timeMap(Q, { beats, sigs });
+  step('ノーツを読んでいます', 0.1); const st = makeStrip(im, cols, rows, tm); G = null; const size = { w: src.w, h: src.h }; im.px = src.px = null; /* もとの画素は、もう使わない */ gain(st); const raw = findNotes(st), notes = splitTraces(st, raw), bl = tm.bars.map((b) => st.rowOf(b.r)); let rel = findRelays(st, notes, bl); const hid = hiddenFlicks(st, notes, rel); if (hid.length) { for (let i = notes.length - 1; i >= 0; i--) { const q = notes[i]; if (q.t >= 4 && hid.some((m) => q.r - m.r > 2 && q.r - m.r < 17 && q.x0 >= m.x0 - 0.3 && q.x1 <= m.x1 + 0.3)) notes.splice(i, 1); } notes.push(...hid); notes.sort((a, b) => a.r - b.r || a.x0 - b.x0); rel = findRelays(st, notes, bl); }
   for (const m of notes) if (m.t < 4) for (const l of rel) if (Math.abs(l.r - m.r) < 3.7 && l.x0 <= m.x0 + 0.3 && l.x1 >= m.x1 - 0.3) l.r = m.r; // ノーツに重なる線は、ノーツと同じ時刻にそろえる
   step('粒と中継点を読んでいます', 0.2);
   const gems = findGems(st, notes), seams = findSeams(st, notes, rel, gems).map((s) => ({ ...s, v: 0.2, k: 3, tilt: 0, seam: true })), hz = findHaze(st, notes), M = buildMarks(st, notes, [...rel, ...hz, ...seams], gems);
   step('帯の縁を読んでいます', 0.28); const c = clean(st), mask = coverMask(st, M.filter((m) => m.k === 'n' || m.k === 't'), { gems }), E = edgeMap(st, c, mask), fixes = repairTime(st, tm, E, M);
-  return { im: { w: src.w, h: src.h }, up, cols, rows, tm, st, M, gems, c, mask, E, fixes, beats, lanes };
+  return { im: size, up, cols, rows, tm, st, M, gems, c, mask, E, fixes, beats, lanes };
 }
+/** 暗く写った画像は、いちばん明るい所が白になるように明るくする(色の見分けは、明るさをもとにしているため)。 */
+function gain({ d }) { const H = new Uint32Array(256); let n = 0; for (let i = 0; i < d.length; i += 3 * 7) { H[Math.max(d[i], d[i + 1], d[i + 2])]++; n++; } let k = 255, c = 0; while (k > 60 && (c += H[k]) < n * 0.004) k--; if (k >= 232) return; const f = 250 / k, T = Uint8Array.from({ length: 256 }, (_, i) => Math.min(255, Math.round(i * f))); for (let i = 0; i < d.length; i++) d[i] = T[d[i]]; }
 /** 時間の表をもとに、帯のつなぎ方を解く。from..to(拍)を指定すると、その範囲だけ。 */
-export function connect(X, { step = () => {}, range = null } = {}) {
+export function connect(X, { step = () => {}, range = null, span = 90 } = {}) {
   const { st, tm, M, E, mask, c, fixes } = X, T = rowTable(st, tm, fixes), odd = (t) => tm.odd.some((o) => t > o.beat - 0.01 && t < o.beat + o.n + 0.01);
   let N = [...M, ...hiddenRelays(st, E, T, M)].sort((a, b) => a.r - b.r || a.x0 - b.x0); if (range) N = N.filter((m) => { const t = T[Math.round(m.r)]; return t > range[0] - 0.03 && t < range[1] + 0.03; }); N = N.map((m) => ({ ...m })); for (const m of N) if (m.on) m.on = N.find((q) => q.k !== 'l' && q.r === m.on.r && q.x0 === m.on.x0) || null;
-  const C = clusters(st, N, T, mask, { rows: tm.U * st.f, rough: odd }); step('帯の候補を出しています', 0.34); const LK = links(st, E, mask, T, C); step('帯の候補を出しています', 0.44); const { L, S, all } = prepare(st, c, E, mask, T, C, LK), R = regions(C, L), out = []; const w = R.map(([a, b]) => (b - a) ** 1.3 + 0.2), W = w.reduce((s, v) => s + v, 0); let d = 0;
-  R.forEach(([a, b], i) => { let r = solve(st, C, L, S, T, { from: a, to: b }); let alts = []; if (b - a > 1) { r = improve(st, C, all, S, T, r, { from: a, to: b }); const e = explore(st, C, all, S, T, r, { from: a, to: b, max: Math.min(30, 4 + (b - a) * 2) }); r = e.sol; alts = e.alts; } out.push({ ...r, a, b, alts }); d += w[i]; if (i % 8 === 0 || w[i] > W * 0.03) step('帯のつながりを解いています', 0.46 + (0.4 * d) / W); });
-  for (const r of out) { r.chains = tidy(r.chains, C); for (const q of r.alts || []) q.chains = tidy(q.chains, C); } const Y = { T, C, L, S, all, R, out }; retime(X, Y); return Y;
+  const C = clusters(st, N, T, mask, { rows: tm.U * st.f, rough: odd }), S = evidence(st, c, E, mask, C), n = C.length, out = [];
+  // 候補はとても多くなるので、曲を区間に分けて順に解き、使い終わった候補は捨てる(スマホの少ないメモリでも動くように)
+  for (let a = 0, id = 0; a < n; ) {
+    let e = Math.min(n, a + span), LK = links(st, E, mask, T, C, { from: a, to: e }), P = null, R = null; for (;;) { P = prepare(st, c, E, mask, T, C, LK, S, id); R = regions(P.L, a, e); if (R.length || e >= n) break; const f = e; e = Math.min(n, e + span); LK = LK.concat(links(st, E, mask, T, C, { from: f, to: e })); }
+    LK = null; const { L, all } = P; id += all.length; if (!R.length) R.push([a, n - 1]);
+    for (const [i, j] of R) { step('帯のつながりを解いています', 0.34 + (0.6 * i) / n); let r = solve(st, C, L, S, T, { from: i, to: j }), alts = []; if (j - i > 1) { r = improve(st, C, all, S, T, r, { from: i, to: j }); const x = explore(st, C, all, S, T, r, { from: i, to: j, max: Math.min(30, 4 + (j - i) * 2) }); r = x.sol; alts = x.alts; } out.push({ ...r, a: i, b: j, alts }); }
+    const z = R[R.length - 1][1]; for (let k = a; k <= z; k++) if (S[k]) S[k].tab = null; a = z + 1;
+  }
+  for (const r of out) { r.chains = tidy(r.chains, C); for (const q of r.alts || []) q.chains = tidy(q.chains, C); } const Y = { T, C, S, out }; retime(X, Y); return Y;
 }
 /** つなぎ方の仕上げ。見た目が同じになるつなぎ方が2通りあるときに、自然なほうを選ぶ。 */
 function tidy(chains, C) {

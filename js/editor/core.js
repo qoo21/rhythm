@@ -1,5 +1,6 @@
 // 譜面エディタの中身。編集操作・取り消し・選択・再生位置を持つ。画面部品は知らない。
 import { clamp, debounce, fix, hexRgb } from '../core/util.js';
+import { flipDir } from '../core/dir.js';
 import { gradient, hasGrad, normG, rgbHex, stopsOf } from '../core/grad.js';
 import { Timing, TPB } from '../core/timing.js';
 import { END_NONE, END_SELF, REV_EV, SPEC_EV, byTime, nextId } from '../spec/model.js';
@@ -29,7 +30,7 @@ export function convertNote(n, a, b) {
 export class EditorCore {
   constructor(song, chart, spec, o = {}) {
     this.song = song; this.chart = chart; this.main = spec; this.spec = spec; this.seg = 0; this.mem = new Map(); this.specOf = o.specOf || (() => null); this.undoS = []; this.redoS = []; this.sel = new Set(); this.evSel = new Set(); this.subs = new Set(); this.rev = 0; this.saveFn = o.save;
-    this.tool = 'put'; this.type = spec.notes[0].id; this.evType = 'scroll'; this.width = this.def(spec.notes[0].id).w; this.snap = o.snap ?? 4; this.xsnap = spec.stage.snap; this.line = 0; this.layer = 0; this.cursor = 0; this.view = 0; this.zoom = o.zoom || 1; this.playing = false; this.multi = false; this.dirty = false; this.rel = ''; this.pt = null; this.fresh = false; this.brush = new Map(); // brush:次に置く長いノーツの帯の色(種類ごと) rel:置く中継点の種類 pt:選んでいる点 fresh:置いた直後(枠を出さない)
+    this.tool = 'put'; this.type = spec.notes[0].id; this.evType = 'scroll'; this.width = this.def(spec.notes[0].id).w; this.snap = o.snap ?? 4; this.xsnap = spec.stage.snap; this.line = 0; this.layer = 0; this.cursor = 0; this.view = 0; this.zoom = o.zoom || 1; this.playing = false; this.multi = false; this.dirty = false; this.rel = ''; this.pt = null; this.fresh = false; this.pop = false; this.brush = new Map(); // pop:種類と向きの小窓を出しているか brush:次に置く長いノーツの帯の色(種類ごと) rel:置く中継点の種類 pt:選んでいる点 fresh:置いた直後(枠を出さない)
     this.timing = new Timing(chart.timing); this.saveSoon = debounce(() => this.save(), 900);
   }
   on(f) { this.subs.add(f); return () => this.subs.delete(f); }
@@ -85,7 +86,7 @@ export class EditorCore {
   undo() { const u = this.undoS.pop(); if (!u) return false; this.redoS.push({ c: this.chart, s: [...this.sel], e: [...this.evSel] }); this.sel = new Set(u.s); this.evSel = new Set(u.e); this.lastKey = null; this.apply(u.c); return true; }
   redo() { const u = this.redoS.pop(); if (!u) return false; this.undoS.push({ c: this.chart, s: [...this.sel], e: [...this.evSel] }); this.sel = new Set(u.s); this.evSel = new Set(u.e); this.lastKey = null; this.apply(u.c); return true; }
   setNotes(notes, key) { this.commit({ ...this.chart, notes: notes.sort(byTime) }, key); }
-  addNotes(list, key) { const a = list.map((n) => ({ ...n, i: nextId() })); this.sel = new Set(a.map((n) => n.i)); this.evSel.clear(); this.pt = null; this.fresh = true; this.setNotes([...this.chart.notes, ...a], key); return a; }
+  addNotes(list, key) { const a = list.map((n) => ({ ...n, i: nextId() })); this.sel = new Set(a.map((n) => n.i)); this.evSel.clear(); this.pt = null; this.fresh = true; this.pop = false; this.setNotes([...this.chart.notes, ...a], key); return a; }
   mapSel(f, key) { if (!this.sel.size) return; this.setNotes(this.chart.notes.map((n) => (this.sel.has(n.i) ? f(n) : n)), key); }
   replace(id, n, key) { this.setNotes(this.chart.notes.map((x) => (x.i === id ? n : x)), key); }
   removeIds(ids, key) { const s = new Set(ids); if (!s.size) return; for (const i of s) this.sel.delete(i); this.setNotes(this.chart.notes.filter((n) => !s.has(n.i)), key); }
@@ -129,13 +130,15 @@ export class EditorCore {
     const pt = this.sel.size === 1 && this.point(); if (pt && pt.n.p) { const q = this.wide(pt.n, pt.i, pt.q, pt.q.w + d); this.editPoint(pt.n.i, pt.i, { w: q.w, x: q.x }, 'resize'); return; }
     if (!this.sel.size) { this.width = clamp(fix(this.width + d, 3), this.def(this.type).trig === 'none' ? 0 : this.xsnap || 0.1, this.lanes); this.bump(); return; } this.widen((w) => w + d, 'resize'); this.width = this.selected()[0]?.w ?? this.width;
   }
-  mirror() { this.mapSel((n) => { const L = this.specAt(n.t).stage.lanes, f = (q) => ({ ...q, x: fix(L - q.x - q.w, 3) }), o = f(n); if (n.p) o.p = n.p.map(f); if (typeof n.v?.dir === 'number') o.v = { ...n.v, dir: ((180 - n.v.dir + 540) % 360) - 180 }; return o; }); }
+  mirror() { this.mapSel((n) => { const L = this.specAt(n.t).stage.lanes, f = (q) => ({ ...q, x: fix(L - q.x - q.w, 3) }), o = f(n); if (n.p) o.p = n.p.map(f); for (const k of ['dir', 'hdir']) if (typeof n.v?.[k] === 'number') o.v = { ...o.v, [k]: flipDir(n.v[k]) }; return o; }); }
   /** 時間方向に反転。 */
-  flipTime() { const s = this.selected(); if (!s.length) return; const a = Math.min(...s.map((n) => n.t)), b = Math.max(...s.map(endTick)), R = (t) => a + b - t; this.mapSel((n) => { if (!n.p) return { ...n, t: R(n.t) }; const pts = [{ t: n.t, x: n.x, w: n.w, e: n.e, g: n.g }, ...n.p].reverse(); const { h, z, g, ...m } = n; return { ...m, ...(z ? { h: z } : {}), ...(h ? { z: h } : {}), ...(pts[0].g ? { g: pts[0].g } : {}), t: R(pts[0].t), x: pts[0].x, w: pts[0].w, e: pts[1].e, p: pts.slice(1).map((q, i) => ({ t: R(q.t), x: q.x, w: q.w, ...(pts[i + 2]?.e ? { e: pts[i + 2].e } : {}), ...(q.k ? { k: q.k } : {}), ...(q.g ? { g: q.g } : {}) })) }; }); }
+  flipTime() { const s = this.selected(); if (!s.length) return; const a = Math.min(...s.map((n) => n.t)), b = Math.max(...s.map(endTick)), R = (t) => a + b - t; this.mapSel((n) => { if (!n.p) return { ...n, t: R(n.t) }; const pts = [{ t: n.t, x: n.x, w: n.w, e: n.e, g: n.g }, ...n.p].reverse(); const { h, z, g, v, ...m } = n, w = v && { ...v }; if (w && typeof v.hdir === 'number') { w.dir = v.hdir; if (typeof v.dir === 'number') w.hdir = v.dir; else delete w.hdir; } return { ...m, ...(w ? { v: w } : {}), ...(z ? { h: z } : {}), ...(h ? { z: h } : {}), ...(pts[0].g ? { g: pts[0].g } : {}), t: R(pts[0].t), x: pts[0].x, w: pts[0].w, e: pts[1].e, p: pts.slice(1).map((q, i) => ({ t: R(q.t), x: q.x, w: q.w, ...(pts[i + 2]?.e ? { e: pts[i + 2].e } : {}), ...(q.k ? { k: q.k } : {}), ...(q.g ? { g: q.g } : {}) })) }; }); }
   scaleTime(k) { const s = this.selected(); if (!s.length) return; const a = Math.min(...s.map((n) => n.t)), f = (t) => Math.round(a + (t - a) * k); this.mapSel((n) => ({ ...n, t: f(n.t), ...(n.p ? { p: n.p.map((q) => ({ ...q, t: f(q.t) })) } : {}) })); }
   quantize() { this.mapSel((n) => { const t = this.snapT(n.t); return { ...n, t, ...(n.p ? { p: n.p.map((q, i) => ({ ...q, t: Math.max(t + (i + 1) * 4, this.snapT(q.t)) })) } : {}) }; }); }
   /** 「選ぶ」中は選んだノーツの種類を変え、それ以外は次に置く種類を変える。 */
-  setType(id, conv = this.tool === 'select') { const d = this.def(id); this.type = id; if (!conv) this.sel.clear(); if (this.sel.size) this.mapSel((n) => { if (this.specAt(n.t) !== this.spec) return n; const o = { ...n, k: id }; if (d.long && !o.p) o.p = [{ t: n.t + TPB, x: n.x, w: n.w }]; if (!d.long) { delete o.p; delete o.e; delete o.h; delete o.z; delete o.g; if (o.w < (this.xsnap || 0.1) && d.trig !== 'none') o.w = this.xsnap || 0.1; } return o; }); else { const w = this.def(id).w; this.width = Math.min(w, this.lanes); } this.bump(); }
+  setType(id, conv = this.tool === 'select') { this.type = id; if (!conv) this.sel.clear(); if (this.sel.size) this.kindSel(id); else { const w = this.def(id).w; this.width = Math.min(w, this.lanes); } this.bump(); }
+  /** 選んだノーツの種類だけを変える(次に置く種類は変えない)。 */
+  kindSel(id) { const d = this.def(id); this.mapSel((n) => { if (this.specAt(n.t) !== this.spec) return n; const o = { ...n, k: id }; if (d.long && !o.p) o.p = [{ t: n.t + TPB, x: n.x, w: n.w }]; if (!d.long) { delete o.p; delete o.e; delete o.h; delete o.z; delete o.g; if (o.v?.hdir !== undefined) { const { hdir, ...v } = o.v; if (Object.keys(v).length) o.v = v; else delete o.v; } if (o.w < (this.xsnap || 0.1) && d.trig !== 'none') o.w = this.xsnap || 0.1; } return o; }); }
   /** 長いノーツの途中に点を足す。 */
   addPoint(id, t) { const n = this.chart.notes.find((q) => q.i === id); if (!n?.p) return; const e = endTick(n); if (t <= n.t || t >= e || n.p.some((q) => q.t === t)) return; let a = n, r = null; for (const b of n.p) { if (t < b.t) { const k = (t - a.t) / (b.t - a.t); r = { t, x: this.snapX(a.x + (b.x - a.x) * k, a.w), w: fix(a.w + (b.w - a.w) * k, 2), ...(a.e ? { e: a.e } : {}) }; break; } a = b; } if (r) this.replace(id, { ...n, p: [...n.p, r].sort((p, q) => p.t - q.t) }); }
   /** 中継点を置ける相手を探す。選んでいるノーツ → 指の下の帯 → いちばん近い帯 の順。 */

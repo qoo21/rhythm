@@ -26,7 +26,7 @@ export const D_LINE = D_STAGE.lines[0];
 
 export const D_NOTE = {
   id: '', name: '新しいノーツ', help: '', long: false,
-  trig: 'press', dir: 'any', dirRule: 'free', fingers: 1,
+  trig: 'press', dir: 'any', diag: 45, dirRule: 'free', fingers: 1, // diag: 右上・左上などの斜めの向きを、真上から何度傾けるか
   win: 1, winCustom: null, best: false, area: null,
   w: 3, weight: 1, life: 1, combo: true,
   hold: 'follow', tick: 0.5, tickWeight: 0.2, grace: 120, tail: 'keep', tailDir: 'any', tailWin: 2, bodyArea: 0.7, relay: true, mashRate: 8, headAs: '', tailAs: '',
@@ -61,7 +61,7 @@ export const D_SPEC = {
   score: { max: 1000000, comboRate: 0, ranks: [{ name: 'S+', at: 0.99 }, { name: 'S', at: 0.97 }, { name: 'A', at: 0.92 }, { name: 'B', at: 0.85 }, { name: 'C', at: 0.7 }, { name: 'D', at: 0 }] },
   life: { on: true, max: 100, init: 100, clear: 1, dead: 'go' },
   look: {
-    theme: 'light', bg: 'gate', bgImg: null, bright: 0.6, c1: '#2f9bff', c2: '#ff4f93', c3: '#ffd21f',
+    theme: 'light', bg: 'stage', bgImg: null, bright: 0.6, c1: '#2f9bff', c2: '#ff4f93', c3: '#ffd21f',
     lane: '#050814', laneA: 0.8, divA: 0.16, rail: '#ffffff', line: '#ffffff', lineStyle: 'bar', beam: 0.6, sim: true, barline: true, marks: true, gap: 1,
   },
   hud: { comboX: 0.5, comboY: 0.36, comboS: 1, judgeX: 0.5, judgeY: 0.6, judgeS: 1, judgeAt: 'fixed', score: true, life: true, fastSlow: true, font: 'auto', judgeFx: 'pop' },
@@ -108,7 +108,7 @@ export function normNote(n) {
   r.trig = oneOf(r.trig, TRIGS, 'press');
   r.win = num(r.win, 1, 0.1, 10); r.tailWin = num(r.tailWin, 2, 0.1, 10);
   r.w = num(r.w, 1, 0.1, 64); r.fingers = Math.round(num(r.fingers, 1, 1, 10));
-  r.weight = num(r.weight, 1, 0, 100); r.tickWeight = num(r.tickWeight, 0.2, 0, 100); r.life = num(r.life, 1, 0, 100);
+  r.diag = num(r.diag, 45, 5, 85); r.weight = num(r.weight, 1, 0, 100); r.tickWeight = num(r.tickWeight, 0.2, 0, 100); r.life = num(r.life, 1, 0, 100);
   r.tick = num(r.tick, 0.5, 0, 64); r.grace = num(r.grace, 120, 0, 2000); r.mashRate = num(r.mashRate, 8, 0.5, 40);
   r.area = isNum(r.area) ? clamp(r.area, 0, 64) : null; r.bodyArea = num(r.bodyArea, 0.7, 0, 64);
   r.look.shape = oneOf(r.look.shape, SHAPES, 'bar'); r.look.surf = oneOf(r.look.surf, SURFS.map((q) => q[0]), 'gloss');
@@ -143,7 +143,7 @@ export function normEvent(e) {
 }
 export function normSpec(s) {
   const r = merge(D_SPEC, s);
-  r.format = 'otograph.spec'; r.v = SPEC_V;
+  r.format = 'otograph.spec'; r.v = SPEC_V; delete r.old;
   r.id = str(r.id, '', 60) || uid('s'); r.name = str(r.name, '仕様', 60) || '仕様'; r.note = str(r.note, '', 2000); r.author = str(r.author, '', 60);
   const st = r.stage;
   st.kind = oneOf(st.kind, ['plane', 'ring', 'panel', 'scan'], 'plane');
@@ -170,7 +170,8 @@ export function normSpec(s) {
   r.score.ranks = (Array.isArray(r.score.ranks) && r.score.ranks.length ? r.score.ranks : D_SPEC.score.ranks).slice(0, 20).map((k) => ({ name: str(k.name, '?', 8), at: num(k.at, 0, 0, 10) })).sort((a, b) => b.at - a.at);
   const lf = r.life; lf.max = num(lf.max, 100, 1, 1e6); lf.init = num(lf.init, lf.max, 0, lf.max); lf.clear = num(lf.clear, 1, 0, lf.max); lf.dead = oneOf(lf.dead, ['stop', 'go', 'recover'], 'go');
   for (const k of ['c1', 'c2', 'c3', 'lane', 'rail', 'line']) r.look[k] = hex(r.look[k], D_SPEC.look[k]);
-  r.look.bgImg = dataUrl(r.look.bgImg, 'image'); r.look.bright = num(r.look.bright, 0.5, 0, 2); r.look.gap = num(r.look.gap, 1, 0, 6); r.rules = str(r.rules, '', 60000);
+  r.look.bgImg = dataUrl(r.look.bgImg, 'image'); r.look.bg = r.look.bg === 'image' && r.look.bgImg ? 'image' : 'stage'; // 背景は、ライブ会場か、付けた画像だけ
+  r.look.bright = num(r.look.bright, 0.5, 0, 2); r.look.gap = num(r.look.gap, 1, 0, 6); r.rules = str(r.rules, '', 60000);
   r.sounds = (Array.isArray(r.sounds) ? r.sounds : []).slice(0, 40).map((s2) => ({ id: str(s2.id, uid('snd'), 40), name: str(s2.name, '音', 40), data: dataUrl(s2.data, 'audio') })).filter((s2) => s2.data);
   r.keys = Array.isArray(r.keys) ? r.keys.slice(0, st.lanes).map((k) => (Array.isArray(k) ? k : [k]).filter((c) => typeof c === 'string').map((c) => c.slice(0, 24)).slice(0, 6)) : [];
   r.speed.def = num(r.speed.def, 10, 0.5, 40); r.speed.base = num(r.speed.base, 5, 0.1, 60); r.speed.fall = normFall(r.speed.fall);

@@ -59,8 +59,6 @@ export function drawJelly(c, o, t = 0) {
 }
 const star = (c, x, y, r) => { c.beginPath(); for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4, q = i % 2 ? r * 0.2 : r; c.lineTo(x + Math.sin(a) * q, y - Math.cos(a) * q); } c.closePath(); c.fill(); };
 export function drawBubble(c, x, y, r, a = 0.8) { c.lineWidth = Math.max(1, r * 0.09); c.strokeStyle = `rgba(214,246,255,${a})`; c.beginPath(); c.arc(x, y, r, 0, TAU); c.stroke(); c.fillStyle = `rgba(214,246,255,${a * 0.1})`; c.fill(); if (r > 4) { c.lineCap = 'round'; c.lineWidth = r * 0.15; c.strokeStyle = `rgba(255,255,255,${a})`; c.beginPath(); c.arc(x, y, r * 0.68, Math.PI * 1.08, Math.PI * 1.42); c.stroke(); } }
-/** プレイ画面の背景に使う、くらげ4匹の絵。横に4つ並べて1枚にする(傘の半径74、中心は上から128) */
-export function jellySheet() { const v = document.createElement('canvas'); v.width = 1024; v.height = 512; const c = v.getContext('2d'); ['pink', 'blue', 'violet', 'mint'].forEach((pal, i) => { c.save(); c.beginPath(); c.rect(i * 256, 0, 256, 512); c.clip(); drawJelly(c, { x: i * 256 + 128, y: 128, r: 74, tilt: 0, pal, len: 3.5 + (i % 2) * 0.4, ph: i * 1.7 + 1, bare: 1 }, 0); c.restore(); }); return v; }
 /** くらげの並べ方。w×h の大きさに合わせる。ins: 切り欠きなど、よける幅 */
 export function layout(w, h, ins = { t: 0, r: 0, b: 0, l: 0 }) {
   const wide = w / h > 1.1, W = w - ins.l - ins.r, H = h - ins.t - ins.b, s = wide ? Math.min(H / 720, W / 1400) : Math.min(H / 1340, W / 620), at = (x, y, r, tilt, pal, len, far, ph) => ({ x: ins.l + x * W, y: ins.t + y * H, r: r * s, tilt, pal, len, far, ph });

@@ -28,7 +28,7 @@ export function anchors(q, rows, a, b, s, cuts, beat) {
 /** 帯(strip)の行→拍の対応を直す。戻り値の fixes には、小節ごとの候補が入る。 */
 export function repairTime(st, tm, E, M, { limit = 0.8 } = {}) {
   const s = (tm.U * st.f) / 4, fixes = []; for (const o of tm.odd) {
-    if (-o.off * st.f < s * limit) continue; const a = st.rowOf(o.an[0][0]), b = st.rowOf(o.an[o.an.length - 1][0]); let R = []; for (const pass of [0, 1]) { R = []; for (const m of M) { if (m.r < a + 5 || m.r > b - 5 || m.k === 'g' || m.haze || m.thin) continue; if (m.k === 'l' && (!pass || m.v < 0.2)) continue; const p = R[R.length - 1]; if (p !== undefined && m.r - p < 3.5) { R[R.length - 1] = (p + m.r) / 2; continue; } R.push(m.r); } if (R.length >= 3) break; }
+    if (!o.an || -o.off * st.f < s * limit) continue; const a = st.rowOf(o.an[0][0]), b = st.rowOf(o.an[o.an.length - 1][0]); let R = []; for (const pass of [0, 1]) { R = []; for (const m of M) { if (m.r < a + 5 || m.r > b - 5 || m.k === 'g' || m.haze || m.thin) continue; if (m.k === 'l' && (!pass || m.v < 0.2)) continue; const p = R[R.length - 1]; if (p !== undefined && m.r - p < 3.5) { R[R.length - 1] = (p + m.r) / 2; continue; } R.push(m.r); } if (R.length >= 3) break; }
     const cuts = findCuts(E, Math.round(a), Math.round(b)).filter((c) => c.j < 14 && !M.some((m) => m.k !== 'g' && Math.abs(m.r - c.r) < (m.k === 'n' ? (m.dir ? 18 : 8) : 5))).map((c) => c.r), L = assign(R, a, b, s, o.n * 4, cuts); if (!L.length) continue;
     fixes.push({ bar: o.bar, beat: o.beat, n: o.n, a, b, rows: R, cuts, list: L.map((q) => ({ cost: q.c, pos: q.p.map((v) => v / 4), an: anchors(q, R, a, b, s, cuts, o.beat) })), use: 0 }); }
   return fixes;

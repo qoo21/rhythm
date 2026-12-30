@@ -2,6 +2,7 @@
 import { clamp, clone } from './util.js';
 import { Timing, TPB } from './timing.js';
 import { presetById } from '../spec/presets.js';
+import { fitNotes } from '../spec/roles.js';
 
 const base = (title, chart) => ({ title, artist: '', audio: { type: 'none', dur: 180 }, charts: [chart] });
 const text = (ab) => { const u = new Uint8Array(ab); try { return new TextDecoder('utf-8', { fatal: true }).decode(u); } catch { try { return new TextDecoder('shift_jis').decode(u); } catch { return new TextDecoder().decode(u); } } };
@@ -10,6 +11,8 @@ const text = (ab) => { const u = new Uint8Array(ab); try { return new TextDecode
 export function keySpec(K) {
   const { builtin, ...s } = clone(presetById('key4')); return { ...s, id: 'keys-' + K, name: K + 'キー', note: `縦に落ちる${K}レーン。`, author: '', stage: { ...s.stage, lanes: K, width: Math.min(0.92, 0.3 + 0.055 * K), widthP: Math.min(1, 0.82 + 0.03 * K), ratio: 0.3 + 0.08 * K, noteH: Math.max(0.036, 0.1 - 0.008 * K), colors: Array.from({ length: K }, (_, i) => (K % 2 && i === (K - 1) / 2 ? '#ffd400' : Math.min(i, K - 1 - i) % 2 ? '#ffffff' : '#19c3ff')) }, keys: [] };
 }
+/** 標準の仕様の種類に直す。直せない種類(地雷など)があれば、以前の形の標準の仕様を使う。 */
+const std = (notes, events = []) => { const sp = presetById('std12'), N = events.every((e) => sp.events.some((q) => q.id === e.k)) ? fitNotes(notes, sp) : null; return { specId: N ? 'std12' : 'std12a', notes: N || notes, events }; };
 /** 流れる速さの変化。前と同じ値は省く。 */
 const scrolls = (L) => { const o = []; let v = 1; for (const [t, x] of L.sort((a, b) => a[0] - b[0])) { if (o.length && o[o.length - 1].t === t) o[o.length - 1].v.v = x; else if (Math.abs(x - v) > 1e-4) o.push({ k: 'scroll', t, l: 0, y: -1, n: -1, e: '', v: { v: x } }); v = x; } return o; };
 
@@ -38,7 +41,7 @@ function sus(s, title) {
   const fit = (n) => { const o = Math.max(0, ...taps.map((t) => t.x + t.w), ...Object.values(sl).flat().map((t) => t.x + t.w)) > 14 || taps.some((t) => t.x < 2) ? [0, 12 / 16] : [2, 1]; return { x: clamp((n.x - o[0]) * o[1], 0, 11.5), w: Math.max(0.5, n.w * o[1]) }; }, notes = [], used = new Set();
   for (const a of Object.values(sl)) { a.sort((p, q) => p.t - q.t); let cur = null; for (const p of a) { const q = { t: p.t, ...fit(p) }; if (p.k === '1') cur = { k: 'slide', ...q, p: [] }; else if (cur) { cur.p.push(p.k === '5' || p.k === '4' ? { ...q, k: 'shape' } : q); if (p.k === '2') { if (dirs.some((d) => d.t === p.t && d.x === p.x)) cur.k = 'slideF'; notes.push(cur); used.add(cur.t + ':' + a[0].x); cur = null; } } } }
   const heads = new Set(Object.values(sl).flat().map((p) => p.t + ':' + p.x)); for (const n of taps) { if (n.x > 15 || heads.has(n.t + ':' + n.x)) continue; const d = dirs.find((q) => q.t === n.t && q.x === n.x); notes.push({ k: d || n.k === '3' ? 'flick' : n.k === '2' ? 'ex' : n.k === '4' ? 'mine' : 'tap', t: n.t, ...fit(n), ...(d && (d.k === '3' || d.k === '4') ? { v: { dir: d.k === '3' ? -135 : -45 } } : {}) }); }
-  return { song: { ...base(meta.TITLE || title, { name: 'MASTER', level: meta.PLAYLEVEL || '?', charter: meta.DESIGNER || '', specId: 'std12', offset: -off, timing: { bpms: bpms.length ? bpms : [{ t: 0, bpm: 120 }], sigs: sig }, notes, events: scrolls(til.map(([m, k, v]) => [Math.round(((st[m] ?? m * 4) + k / tpb) * TPB), clamp(v, -20, 20)])) }), artist: meta.ARTIST || '' } };
+  return { song: { ...base(meta.TITLE || title, { name: 'MASTER', level: meta.PLAYLEVEL || '?', charter: meta.DESIGNER || '', offset: -off, timing: { bpms: bpms.length ? bpms : [{ t: 0, bpm: 120 }], sigs: sig }, ...std(notes, scrolls(til.map(([m, k, v]) => [Math.round(((st[m] ?? m * 4) + k / tpb) * TPB), clamp(v, -20, 20)]))) }), artist: meta.ARTIST || '' } };
 }
 
 function bms(s, title) {
@@ -58,5 +61,5 @@ function midi(u, title) {
   for (let i = 0; i < nt && p < u.length; i++) { u32(); const end = u32() + p; let t = 0, rs = 0; while (p < end) { t += vl(); let s = u[p]; if (s & 128) { p++; rs = s; } else s = rs; if (s === 0xff) { const ty = u[p++], n = vl(); if (ty === 0x51) bpms.push({ t: Math.round(t * k), bpm: Math.round(6e10 / ((u[p] << 16) | (u[p + 1] << 8) | u[p + 2])) / 1000 }); else if (ty === 0x58) sigs.push({ t: Math.round(t * k), n: u[p], d: 1 << u[p + 1] }); p += n; } else if (s === 0xf0 || s === 0xf7) p += vl(); else { const c = s & 0xf0, a = u[p++], b = c === 0xc0 || c === 0xd0 ? 0 : u[p++], key = (s & 15) * 128 + a; if (c === 0x90 && b) on.set(key, t); else if ((c === 0x80 || c === 0x90) && on.has(key)) { ns.push({ t: on.get(key), e: t, n: a, c: s & 15 }); on.delete(key); } } } p = end; }
   if (!ns.length) throw new Error('音符が見つかりませんでした。'); const cnt = {}; for (const n of ns) if (n.c !== 9) cnt[n.c] = (cnt[n.c] || 0) + 1; const ch = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]?.[0], use = ch === undefined ? ns : ns.filter((n) => n.c === +ch), lo = Math.min(...use.map((n) => n.n)), hi = Math.max(...use.map((n) => n.n)), seen = new Set(), notes = [];
   for (const n of use.sort((a, b) => a.t - b.t)) { const t = Math.round((n.t * k) / 80) * 80, e = Math.round((n.e * k) / 240) * 240, x = Math.round(((n.n - lo) / Math.max(1, hi - lo)) * 9); if (seen.has(t + ':' + Math.floor(x / 3))) continue; seen.add(t + ':' + Math.floor(x / 3)); notes.push(e - t >= TPB ? { k: 'slide', t, x, w: 3, p: [{ t: e - 240, x, w: 3 }] } : { k: 'tap', t, x, w: 3 }); }
-  return { song: base(title, { name: 'NORMAL', level: '?', specId: 'std12', offset: 0, timing: { bpms: bpms.length ? bpms : [{ t: 0, bpm: 120 }], sigs: sigs.length ? sigs : [{ t: 0, n: 4, d: 4 }] }, notes }) };
+  return { song: base(title, { name: 'NORMAL', level: '?', offset: 0, timing: { bpms: bpms.length ? bpms : [{ t: 0, bpm: 120 }], sigs: sigs.length ? sigs : [{ t: 0, n: 4, d: 4 }] }, ...std(notes) }) };
 }

@@ -2,7 +2,7 @@
 import { clamp, fix } from '../core/util.js';
 import { TPB } from '../core/timing.js';
 import { END_NONE, END_SELF, REV_EV, SPEC_EV, SPEC_FX, layerColor } from '../spec/model.js';
-import { get, go, specById } from '../ui/store.js';
+import { go, pickSpecs, specById } from '../ui/store.js';
 import { Btn, Color, Icon, Num, Row, Select, Slider, Text, Toggle, click, html, useRef, useState } from '../ui/kit.js';
 import { TickField, useCore } from './panels.js';
 
@@ -29,7 +29,7 @@ export function endOptions(core, n, end) {
 
 const ms = (v) => `${+v.toFixed(3)}秒`;
 export function SpecEvent({ core, e }) {
-  const s = specById(e.v.spec), S = get().specs, before = core.specAt(e.t - 1); return html`<${Row} label="変わる先の仕様" hint=${s ? `${s.stage.lanes}レーン・ノーツ${s.notes.length}種類` : ''}><${Select} label="変わる先の仕様" value=${s?.id} options=${S.map((q) => [q.id, q.name])} onChange=${(v) => core.patchEvent(e.i, { v: { spec: v } })} /><//>
+  const s = specById(e.v.spec), S = pickSpecs(), before = core.specAt(e.t - 1); return html`<${Row} label="変わる先の仕様" hint=${s ? `${s.stage.lanes}レーン・ノーツ${s.notes.length}種類` : ''}><${Select} label="変わる先の仕様" value=${s?.id} options=${S.map((q) => [q.id, q.name])} onChange=${(v) => core.patchEvent(e.i, { v: { spec: v } })} /><//>
     <${Row} label="変わる位置"><${TickField} core=${core} t=${e.t} label="変わる位置" onChange=${(t) => core.patchEvent(e.i, { t: Math.max(1, t) }, 'evt')} /><//>
     <${Row} label="入れ替わる長さ" hint="変わる位置の、この長さだけ手前から新しい舞台が見え始めます"><${Num} label="入れ替わる長さ" value=${fix(e.l / TPB, 4)} min=${0} max=${64} step=${0.5} unit="拍" onChange=${(v) => core.patchEvent(e.i, { l: Math.round(v * TPB) }, 'len')} /><//>
     <${Row} label="見せ方"><${Select} label="見せ方" value=${e.v.fx || 'morph'} options=${SPEC_FX} onChange=${(v) => core.patchEvent(e.i, { v: { fx: v } })} /><//>

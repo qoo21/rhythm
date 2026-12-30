@@ -1,13 +1,11 @@
-// 1枚の WebGL キャンバスを、メニュー背景・プレイ・プレビューで使い回す。
-import { clamp, hexRgb } from '../core/util.js';
+// 1枚の WebGL キャンバスを、プレイ・プレビューで使い回す。
+import { clamp } from '../core/util.js';
 import { audio } from '../audio/engine.js';
 import { Renderer } from '../gfx/renderer.js';
-import { jacketUrl } from '../gfx/jacket.js';
-import { nowSong, skin } from './skins.js';
 import { ENV, get, setting, toast } from './store.js';
 import { DirectLoop, Vsync, canDirect, trial } from './pace.js';
 
-export const G = { scene: null, r: null, err: null, client: null, el: null, last: 0, beat: null, beatN: null, scale: 1, q: 1, fps: 0, direct: false };
+export const G = { r: null, err: null, client: null, el: null, last: 0, beat: null, scale: 1, q: 1, fps: 0, direct: false };
 let size = [0, 0, 0], slow = 0, n = 0, give = false, low = 0, skip = 0, cnt = 0, cntT = 0, looping = false;
 /** 画面の書きかえの測定。vs.hz が今の回数、vs.best がこれまでに出た最高。 */
 export const vs = new Vsync();
@@ -26,13 +24,15 @@ const fresh = (old) => { const cv = old.cloneNode(false); cv.removeAttribute('wi
 export function applyFps() { give = false; low = 0; slow = n = 0; if (!G.r || G.client || (get().settings.fps === '120' && canDirect()) === G.direct) return; direct.stop(); const old = G.r; G.cv = fresh(G.cv); initGfx(G.cv); old.gl.getExtension('WEBGL_lose_context')?.loseContext(); }
 
 export function pickQuality() { const q = get().settings.quality; G.scale = 1; slow = n = low = 0; return q === 'auto' ? (ENV.coarse ? 1 : 2) : Number(q); }
-/** client.frame(dt, x) を毎フレーム呼ぶ。x は、間隔をそろえた時刻(秒)。running() は曲が流れているか。el を渡すとその枠の中だけに描く。 */
-export function setClient(client, el = null) { G.client = client; G.el = el; G.q = pickQuality(); G.cv.classList.toggle('pv', !!el); size = [0, 0, 0]; G.css = ''; if (!el) G.cv.style.cssText = ''; }
+/** client.frame(dt, x) を毎フレーム呼ぶ。x は、間隔をそろえた時刻(秒)。running() は曲が流れているか。
+ *  el を渡すと、キャンバスをその枠の中へ移して、枠いっぱいに描く(枠と一緒に動き、はみ出した分は隠れる)。終わったら元の場所へ戻す。 */
+export function setClient(client, el = null) { G.client = client; G.el = el; G.q = pickQuality(); size = [0, 0, 0]; put(); }
+function put() { const cv = G.cv, to = G.el || document.body; cv.style.cssText = ''; cv.classList.toggle('in', !!G.el); if (cv.parentNode === to && (G.el || cv === to.firstElementChild)) return; if (G.el && getComputedStyle(to).position === 'static') to.style.position = 'relative'; to.prepend(cv); }
 export function clearClient(client) { if (G.client === client) setClient(null); }
 
 function fit() {
   let w = innerWidth, h = innerHeight;
-  if (G.el) { const r = G.el.getBoundingClientRect(); w = Math.max(2, r.width); h = Math.max(2, r.height); const css = `left:${r.left}px;top:${r.top}px;width:${w}px;height:${h}px`; if (G.css !== css) { G.cv.style.cssText = css; G.css = css; } } else G.css = '';
+  if (G.el) { w = Math.max(2, G.el.clientWidth); h = Math.max(2, G.el.clientHeight); if (!G.cv.isConnected) return; } else if (G.cv.parentNode !== document.body) put();
   const cap = Math.min(get().settings.maxDpr || 2, G.q >= 2 ? 2 : 2.5), d = clamp((window.devicePixelRatio || 1), 1, cap) * G.scale;
   if (size[0] !== w || size[1] !== h || Math.abs(size[2] - d) > 0.001) { size = [w, h, d]; G.r.resize(w, h, d); G.client?.resize?.(w, h); G.onSize?.(w, h); }
 }
@@ -56,13 +56,9 @@ function tick(at) {
   fit(); G.r.quality = G.q; G.r.fast = goal() > 75;
   if (G.client) {
     adapt(ms); cnt++; if (x - cntT >= 0.5) { G.fps = G.r.fps = x - cntT < 2 ? Math.round(cnt / (x - cntT)) : 0; cnt = 0; cntT = x; }
-    try { G.client.frame(dt, x); } catch (e) { console.error(e); G.client = null; direct.stop(); G.cv.classList.remove('pv'); G.cv.style.cssText = ''; G.onCrash?.(e); } return;
+    try { G.client.frame(dt, x); } catch (e) { console.error(e); direct.stop(); setClient(null); G.onCrash?.(e); } return;
   }
-  if (G.sea) { audio.tick(); return; } // 別のキャンバス(sea.js)が背景を描いているとき
-  if (G.cover) return; // 画面全体が不透明なパネルのときは描かない
-  G.skip = !G.skip; if (ENV.coarse && G.skip) { G.acc = dt; return; }
-  audio.tick(); const k = skin(), bn = G.beatN ? G.beatN() : x * 1.1, mo = get().settings.motion, song = nowSong(), home = get().route.name === 'home';
-  const o = { dt: (dt + (ENV.coarse ? G.acc || 0 : 0)) * (mo ? 1 : 0.15), style: k.bg, colors: k.cols, vp: [innerWidth * k.vp[0], innerHeight * (home && innerHeight > innerWidth ? k.vp[1] * 1.55 : k.vp[1])], img: song ? jacketUrl(song, 256) : null, bar: mo ? bn : 0, beat: mo ? (G.beat ? G.beat() : 0) : 0, energy: 0.5, bright: k.bright * (home ? 1 : 0.8), vig: 0.45, plain: hexRgb(k.theme) }; G.r.menu(G.scene ? G.scene(o) : o); // G.scene: ホームのデザインが、背景を自分で決めるとき
+  audio.tick(); // 描くものが無いとき(メニュー)。海の背景は、別のキャンバス(sea.js)が描く
 }
 /** 端末の安全領域(ノッチ・ホームバー)を px で得る。 */
 export function safeArea() { const d = document.createElement('div'); d.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)'; document.body.append(d); const c = getComputedStyle(d), r = { t: parseFloat(c.paddingTop) || 0, r: parseFloat(c.paddingRight) || 0, b: parseFloat(c.paddingBottom) || 0, l: parseFloat(c.paddingLeft) || 0 }; d.remove(); return r; }

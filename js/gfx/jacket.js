@@ -38,14 +38,3 @@ export function jacketUrl(song, size = 256) {
   const k = (song.jacket?.seed || 1) + '|' + size; if (!cache.has(k)) { const cv = document.createElement('canvas'); drawJacket(cv, song.jacket?.seed || strHash(song.id) % 900 || 1, size); cache.set(k, cv.toDataURL(size > 200 ? 'image/jpeg' : 'image/png', 0.9)); if (cache.size > 200) cache.delete(cache.keys().next().value); }
   return cache.get(k);
 }
-const pals = new Map();
-/** ジャケットの主な色を3つ。暗い画面で見えるよう、明るめにそろえる。すぐ分からないときは then に渡す。 */
-export function jacketColors(song, then) {
-  const key = song.jacket?.img ? song.jacket.img.length + song.jacket.img.slice(-40) : 's' + (song.jacket?.seed || 1); if (pals.has(key)) return pals.get(key);
-  const im = new Image(); im.onload = () => {
-    const n = 32, cv = document.createElement('canvas'); cv.width = cv.height = n; const c = cv.getContext('2d', { willReadFrequently: true }); c.drawImage(im, 0, 0, n, n); const d = c.getImageData(0, 0, n, n).data, B = new Array(24).fill(0).map(() => [0, 0, 0, 0]);
-    for (let i = 0; i < d.length; i += 4) { const [r, g, b] = [d[i], d[i + 1], d[i + 2]].map((v) => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), s = mx ? (mx - mn) / mx : 0; if (s < 0.25 || mx < 0.2) continue; const e = mx - mn, h = mx === r ? ((g - b) / e + 6) % 6 : mx === g ? (b - r) / e + 2 : (r - g) / e + 4, w = s * mx, k = B[Math.floor(h * 4) % 24]; k[0] += r * w; k[1] += g * w; k[2] += b * w; k[3] += w; }
-    const L = B.map((b, i) => [b, i]).filter((x) => x[0][3] > 0).sort((a, b) => b[0][3] - a[0][3]), out = []; for (const [b, i] of L) { if (out.some((o) => Math.min(Math.abs(o[1] - i), 24 - Math.abs(o[1] - i)) < 3)) continue; let q = [0, 1, 2].map((k) => b[k] / b[3]); const m = Math.max(...q); q = q.map((v) => v / m); const lum = 0.3 * q[0] + 0.59 * q[1] + 0.11 * q[2]; if (lum < 0.55) q = q.map((v) => v + (1 - v) * ((0.55 - lum) / (1 - lum))); out.push(['#' + q.map(hx).join(''), i]); if (out.length === 3) break; }
-    const r = out.map((o) => o[0]); while (r.length < 3) r.push(['#7fc8ff', '#ff8fb3', '#ffe08a'][r.length]); pals.set(key, r); then?.(r);
-  }; im.src = jacketUrl(song, 256); return null;
-}

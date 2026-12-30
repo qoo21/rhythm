@@ -46,7 +46,12 @@ export function Dialog({ d }) {
 /** 下から出る操作パネル(スマホ)/右の欄(PC)に使う。 */
 export const Sheet = ({ title, onClose, children, cls = '', style }) => html`<div class=${'sheet ' + cls} style=${style} role="dialog" aria-label=${title}><header><h3>${title}</h3><${Btn} icon="close" title="閉じる" onClick=${onClose} /></header><div class="sbody" key=${title}>${children}</div></div>`;
 export const Empty = ({ title, text, children }) => html`<div class="empty"><b>${title}</b><p>${text}</p>${children}</div>`;
-export function useSize(ref) { const [s, set] = useState({ w: 0, h: 0 }); useEffect(() => { if (!ref.current) return; const f = () => { const r = ref.current?.getBoundingClientRect(); if (r) set((o) => (o.w === r.width && o.h === r.height ? o : { w: r.width, h: r.height })); }; const ro = new ResizeObserver(f); ro.observe(ref.current); f(); return () => ro.disconnect(); }, []); return s; }
+/** 並んだタブが画面からはみ出すとき、選んだタブが見えるように送る。 */
+export function useTabs(on) {
+  const r = useRef(null), first = useRef(true);
+  useEffect(() => { const n = r.current, b = n?.querySelector('.on'); if (b && (n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1)) { const q = b.getBoundingClientRect(), a = n.getBoundingClientRect(); n.scrollTo({ left: n.scrollLeft + q.left - a.left - (a.width - q.width) / 2, top: n.scrollTop + q.top - a.top - (a.height - q.height) / 2, behavior: first.current ? 'instant' : 'smooth' }); } first.current = false; }, [on]);
+  return r;
+}
 export function useWin() { const g = () => ({ w: innerWidth, h: innerHeight }), [s, set] = useState(g); useEffect(() => { const f = () => set(g()); addEventListener('resize', f); addEventListener('orientationchange', f); return () => { removeEventListener('resize', f); removeEventListener('orientationchange', f); }; }, []); return s; }
 /** ファイルを選ばせる。 */
 export const pickFile = (accept, multi) => new Promise((ok) => { const i = document.createElement('input'); i.type = 'file'; if (accept) i.accept = accept; i.multiple = !!multi; i.style.display = 'none'; document.body.append(i); i.onchange = () => { ok([...i.files]); i.remove(); }; i.oncancel = () => { ok([]); i.remove(); }; i.click(); });

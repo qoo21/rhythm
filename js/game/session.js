@@ -11,13 +11,13 @@ import { Stage } from '../gfx/stage.js';
 
 export class PlaySession {
   /**
-   * @param o {rt, renderer, source, touchEl, opts, per, auto, replay, from, to, loop, preview}
+   * @param o {rt, renderer, source, touchEl, opts, per, auto, replay, from, to, loop, preview, keep}
    *   per(仕様) は、その仕様での {speed, keys} を返す(途中で仕様が変わる譜面用)
    * @param cb {onEnd(result), onState(state, info), onFail()}
    */
   constructor(o, cb = {}) {
-    Object.assign(this, o); this.cb = cb; this.opts = o.opts || {}; this.spec = o.rt.spec; this.off = o.rt.chart.offset; this.state = 'idle'; this.last = perf(); this.rate = 1; this.blend = 0; this.blendX = 0;
-    this.score = new Score(this.rt); this.rec = []; this.recording = !o.auto && !o.replay && !o.preview;
+    Object.assign(this, o); this.cb = cb; this.opts = o.opts || {}; this.spec = o.rt.spec; this.off = o.rt.chart.offset; this.state = 'idle'; this.last = perf(); this.rate = 1; this.ran = false; this.cut = null; // ran: 始めてから、譜面が動いたか  cut: 途中の広告で止まった所
+    this.score = new Score(this.rt); this.rec = []; this.keep = o.keep !== false && !o.replay && !o.preview; this.autoUsed = !!o.auto; // keep: 操作を記録してよい回か  autoUsed: 自動演奏を1度でも使ったか(使った回は記録しない)
     this.judge = makeJudge(this.rt, { auto: !!o.auto, areaAdd: this.opts.areaAdd || 0, onEvent: (e) => this.onJudge(e) });
     // 区間ごとの舞台・キー・流れる速さ。仕様が変わらない譜面では1つだけ
     this.segs = this.rt.segs.map((rt, i) => {
@@ -25,64 +25,74 @@ export class PlaySession {
       keys.forEach((k, j) => (Array.isArray(k) ? k : [k]).forEach((c) => { if (c) (map.get(c) || map.set(c, []).get(c)).push(j); })); stage.setLines(rt.lines); return { rt, stage, keyMap: map, judge: this.judge.J ? this.judge.J[i] : this.judge, a: 1 };
     });
     this.one = this.segs.length === 1; this.scanSeg = this.segs.find((q) => q.rt.spec.stage.kind === 'scan') || null; this.setOpts(this.opts);
-    this.input = o.touchEl && !o.auto && !o.replay ? new Input(o.touchEl, (e) => this.onInput(e), { sens: this.opts.flickSens || 1, isKey: (c) => this.segs.some((q) => q.keyMap.has(c)), midi: this.opts.midi }) : null;
+    this.input = o.touchEl && !o.replay ? new Input(o.touchEl, (e) => this.onInput(e), { sens: this.opts.flickSens || 1, isKey: (c) => this.segs.some((q) => q.keyMap.has(c)), midi: this.opts.midi }) : null;
     this.sePtr = 0; this.seList = this.rt.items.filter((i) => i.trig !== 'avoid'); this.ri = 0; this.rtouch = new Map();
-    this.un = [o.source.on('state', (s, i) => this.onSource(s, i))]; this.ended = false; this.frames = [];
+    this.un = [o.source.on('state', (s, i) => this.onSource(s, i)), o.source.on('ad', (v) => { if (v) this.stopFor(); }), o.source.on('lost', () => this.stopFor()), o.source.on('again', () => this.reset())]; this.ended = false; this.frames = [];
   }
-  get startSec() { return this.from ?? this.songStart ?? 0; }
+  /** 始める所(曲の秒)。決まっていなければ、譜面の1小節目。曲の頭より前(負)のこともある。 */
+  get startSec() { return this.from ?? this.songStart ?? this.off; }
   /** 速さ・補正など、プレイ中に変えられる設定を入れ直す。 */
   setOpts(o) {
     this.opts = o; this.segs.forEach((q, i) => { const sp = q.rt.spec, own = i === 0 || sp === this.spec ? o : this.per?.(sp); q.travel = sp.speed.base / clamp(own?.speed || sp.speed.def, 0.3, 60); q.fall = own?.fall ?? null; });
     this.jOff = (o.judgeOffset || 0) / 1000; this.vOff = (o.visualOffset || 0) / 1000; this.sOff = (this.source.latencyKind === 'youtube' ? o.youtubeOffset || 0 : o.audioOffset || 0) / 1000;
+  }
+  get recording() { return this.keep && !this.autoUsed; }
+  /** 自動演奏と手の演奏を、その場で切り替える。 */
+  setAuto(v) {
+    if (this.replay || this.ended || this.judge.auto === !!v) return; this.judge.setAuto(v); if (v) this.autoUsed = true;
+    audio.stopScheduled(); this.aim(this.state === 'playing' ? Math.max(this.lastT ?? -1e9, this.judge.now) : this.judge.now);
   }
   /** 画面の大きさに合わせて、すべての舞台を並べ直す。 */
   layout(view, user) { for (const q of this.segs) q.stage.layout(view, user); this.input?.refresh(); }
 
   // ---- 時刻 ----
   /** 手元の時計 x のときの譜面の時刻(秒)。 */
-  timeAt(x) {
-    let t;
-    if (this.virt) t = this.virt.t0 + (x - this.virt.x0) * this.rate; else { t = this.source.time(x) - this.sOff * this.rate; if (this.blend) { const k = Math.exp(-(x - this.blendX) * 5); t += this.blend * k; if (k < 0.004) this.blend = 0; } }
-    return t - this.off;
-  }
+  timeAt(x) { return this.source.time(x) - this.sOff * this.rate - this.off; }
 
   // ---- 進行 ----
+  /** 判定・点数・効果音を、始まりの状態に戻す。 */
+  reset(from = this.at0 ?? this.startSec) {
+    this.at0 = from; this.judge.restart(from - this.off > 0.01 ? from - this.off - 0.001 : -1e9); this.score.reset(); this.renderer.reset(); this.ended = false; this.srcEnded = false; this.autoUsed = this.judge.auto; this.rec = []; this.ri = 0; this.finishAt = 0; this.ran = false; this.cut = this.pausedAt = null; this.cutX = 0; this.lastT = undefined; audio.stopScheduled(); this.aim(from - this.off - 0.01);
+  }
+  /** 効果音の続きを、譜面の時刻 t から始める。 */
+  aim(t) { this.sePtr = this.seList.findIndex((i) => i.t >= t); if (this.sePtr < 0) this.sePtr = this.seList.length; }
   /** ユーザー操作の直後に呼ぶ。 */
   start(from = this.startSec) {
-    this.judge.restart(from > 0.01 ? from - this.off - 0.001 : -1e9); this.score.reset(); this.renderer.reset(); this.ended = false; this.rec = []; this.ri = 0; this.finishAt = 0; audio.stopScheduled(); this.sePtr = this.seList.findIndex((i) => i.t >= from - this.off - 0.01); if (this.sePtr < 0) this.sePtr = this.seList.length;
-    const first = this.rt.items.find((i) => i.t >= from - this.off - 0.001), lead = clamp((this.preview ? 0.1 : 2.4) - ((first ? first.t + this.off : 1e9) - from) / this.rate, this.preview ? 0.05 : 0.9, 2.6);
-    this.begin(from, lead);
+    this.reset(from); const first = this.rt.items.find((i) => i.t >= from - this.off - 0.001), wait = ((first ? first.t + this.off : 1e9) - from) / this.rate, lead = clamp((this.preview ? 0.1 : 2.4) - wait, this.preview ? 0.05 : 0.9, 2.6);
+    this.source.setRate(this.rate);
+    if (this.source.kind === 'youtube') { // 鳴り始めを確かめるのに少しかかるので、そのぶん手前から。最初のノーツまで間があれば、助走はつけずに曲の頭から流す
+      let p = from - (lead + 0.5) * this.rate; if (p < 0) p = from >= 0 && wait > 1.4 ? 0 : from - lead * this.rate; this.setState('waiting'); this.source.play(p);
+    } else { this.source.play(from - lead * this.rate, 0.08); this.setState('playing'); }
   }
-  begin(from, lead) {
-    this.blend = 0; this.source.setRate(this.rate);
-    if (this.source.kind === 'youtube') { this.virt = null; this.want = { from, lead }; this.setState('waiting'); this.source.play(from); } else { this.virt = null; this.source.play(from - lead * this.rate, 0.08); this.setState('playing'); }
-  }
+  /** YouTube で、曲の途中に広告が入った(または位置が飛んだ)。止まった所を覚えておく。 */
+  stopFor() { if (this.ran && this.cut === null && !this.ended) this.cut = this.lastT + this.off; }
   onSource(s, info) {
     if (this.dead) return;
     if (this.source.kind === 'youtube') {
-      if (s === 'playing') {
-        if (this.state === 'paused' && !this.want) { this.setState('playing'); return; }
-        if (this.want && this.want.lead > 1.2 && this.state === 'waiting') { // すぐ始まる譜面: 一度止めて、助走をつけてから鳴らす
-          const w = this.want; this.want = null; this.source.pause(); this.source.seek(w.from); this.virt = { x0: perf(), t0: w.from - w.lead * this.rate, go: w.from }; this.setState('playing'); return;
-        }
-        if (this.virt?.played) { const x = perf(), a = this.timeAt(x) + this.off; this.virt = null; const b = this.source.time(x) - this.sOff * this.rate; this.blend = Math.abs(a - b) < 0.6 ? a - b : 0; this.blendX = x; } else if (this.state === 'waiting') this.setState('playing');
-        this.want = null;
-      } else if (s === 'waiting' && this.state === 'playing' && !this.virt) this.setState('waiting', { stall: true }); else if (s === 'paused' && info?.byPlayer && this.state !== 'paused') this.setState('paused', { byPlayer: true });
+      if (s === 'playing') { // 広告が終わったとき・長く途切れたときは、少し戻って続きから
+        if (this.cut === null && this.ran && this.cutX && perf() - this.cutX > 1) this.stopFor(); const at = this.cut; this.cut = null; this.cutX = 0; if (at !== null) { this.again(at, this.opts.rewind ?? 1.5); return; } if (this.state !== 'playing') this.setState('playing');
+      }
+      else if (s === 'waiting') { if (this.state === 'playing') this.cutX = perf(); if (this.state === 'playing' || this.state === 'paused') this.setState('waiting', { stall: true }); } else if (s === 'paused' && info?.byPlayer && this.state !== 'paused') { this.pausedAt = this.cut ?? (this.ran ? this.lastT + this.off : null); this.cut = null; this.input?.releaseAll(); this.setState('paused', { byPlayer: true }); }
     } else if (s === 'playing' && this.state !== 'playing') this.setState('playing');
     if (s === 'error') this.setState('error', info);
     if (s === 'ended') this.srcEnded = true;
   }
-  setState(s, i) { this.state = s; this.last = perf(); if (s !== 'playing') audio.stopScheduled(); this.cb.onState?.(s, i); }
-  pause() { if (this.state === 'paused' || this.ended) return; this.pausedAt = this.timeAt(perf()) + this.off; this.virt = null; this.want = null; this.source.pause(); this.input?.releaseAll(); this.setState('paused'); }
+  setState(s, i) { this.state = s; if (s === 'playing') this.ran = true; this.last = perf(); if (s !== 'playing') audio.stopScheduled(); this.cb.onState?.(s, i); }
+  pause() { if (this.state === 'paused' || this.ended) return; this.pausedAt = this.cut ?? (this.state === 'waiting' ? (this.ran ? this.lastT + this.off : null) : this.timeAt(perf()) + this.off); this.cut = null; this.source.pause(); this.input?.releaseAll(); this.setState('paused'); }
   /** 少し戻して再開する。 */
   resume(back = this.opts.rewind ?? 1.5) {
-    if (this.state !== 'paused') return; const at = Math.max(this.pausedAt ?? this.startSec, this.judge.now + this.jOff * this.rate + this.off); this.pausedAt = null; // 戻っている途中でまた止めても、そこからさらには戻さない
-    const f = at - back * this.rate; this.sePtr = this.seList.findIndex((i) => i.t >= this.judge.now); if (this.sePtr < 0) this.sePtr = this.seList.length;
-    if (this.source.kind === 'youtube') { this.want = null; this.virt = null; this.setState('waiting'); this.source.play(Math.max(0, f)); } else { this.source.play(f, 0.08); this.setState('playing'); }
+    if (this.state !== 'paused') return; if (this.source.kind === 'youtube' && !this.ran) { this.start(this.at0 ?? this.startSec); return; } // まだ譜面が動いていなければ(始まりの広告の間に止めたとき)、始まりから
+    const at = Math.max(this.pausedAt ?? this.startSec, this.judge.now + this.jOff * this.rate + this.off); this.pausedAt = null; // 戻っている途中でまた止めても、そこからさらには戻さない
+    this.again(at, back);
+  }
+  /** 曲の at 秒から back 秒戻った所から、続きを流す。もう判定した所は、やり直さない。 */
+  again(at, back) {
+    this.cutX = 0; const f = at - back * this.rate; this.aim(this.judge.now);
+    if (this.source.kind === 'youtube') { this.setState('waiting'); this.source.play(f); } else { this.source.play(f, 0.08); this.setState('playing'); }
   }
   setRate(r) { this.rate = r; this.source.setRate(r); }
   restart() { this.source.pause(); this.input?.releaseAll(); this.start(); }
-  seek(sec) { const w = this.state; this.judge.restart(sec - this.off - 0.001); this.score.reset(); this.renderer.reset(); audio.stopScheduled(); this.sePtr = this.seList.findIndex((i) => i.t >= sec - this.off); if (this.sePtr < 0) this.sePtr = this.seList.length; this.finishAt = 0; if (w === 'playing') { this.virt = null; this.source.play(sec, 0.05); } else { this.source.seek(sec); this.pausedAt = sec; } }
+  seek(sec) { const w = this.state; this.judge.restart(sec - this.off - 0.001); this.score.reset(); this.renderer.reset(); audio.stopScheduled(); this.aim(sec - this.off); this.finishAt = 0; this.cut = null; if (w === 'playing') this.source.play(sec, 0.05); else { this.source.seek(sec); this.pausedAt = sec; } }
   dispose() { this.dead = true; this.un.forEach((f) => f()); this.input?.dispose(); audio.stopScheduled(); }
 
   // ---- 入力 → 判定 ----
@@ -96,7 +106,7 @@ export class PlaySession {
   }
   feed(type, id, t, hits, y, ang, g, from, key) {
     if (this.recording && this.rec.length < 60000) this.rec.push([Math.round(t * 1e4) / 1e4, type, id, pack(hits, this.one), r3(y || 0), ang == null ? null : Math.round(ang), g ?? null, pack(from, this.one), key ? 1 : 0]);
-    if (type === 'down') { const used = this.judge.press(id, t, hits, y, key); if (!used && this.opts.seMode === 'tap' && this.opts.seEmpty) audio.play('tap2', 0, 0.35); } else if (type === 'move') this.judge.move(id, t, hits, y); else if (type === 'flick') { this.judge.move(id, t, hits, y); this.judge.flick(id, t, ang, g, from); } else this.judge.release(id, t, type === 'up');
+    if (type === 'down') { const used = this.judge.press(id, t, hits, y, key); if (!used && !this.judge.auto && this.opts.seMode === 'tap' && this.opts.seEmpty) audio.play('tap2', 0, 0.35); } else if (type === 'move') this.judge.move(id, t, hits, y); else if (type === 'flick') { this.judge.move(id, t, hits, y); this.judge.flick(id, t, ang, g, from); } else this.judge.release(id, t, type === 'up');
   }
   onJudge(e) {
     if (e.type === 'judge') {
@@ -118,11 +128,11 @@ export class PlaySession {
   schedule(t) {
     if (this.opts.seMode === 'off' || (this.opts.seMode === 'tap' && !this.judge.auto)) return;
     const L = this.seList, ahead = 0.13 * Math.max(1, this.rate);
-    while (this.sePtr < L.length && L[this.sePtr].t < t + ahead) { const it = L[this.sePtr++]; if (it.t < t - 0.02 || it.trig === 'mash') continue; const when = this.virt ? audio.ctxAt(this.virt.x0 + (it.t + this.off - this.virt.t0) / this.rate) : this.source.ctxOf(it.t + this.off + this.sOff * this.rate); this.playSe(it, when); }
+    while (this.sePtr < L.length && L[this.sePtr].t < t + ahead) { const it = L[this.sePtr++]; if (it.t < t - 0.02 || it.trig === 'mash') continue; const when = this.source.ctxOf(it.t + this.off + this.sOff * this.rate); this.playSe(it, when); }
   }
   metro(t) {
     if (!this.opts.metronome) return; const T = this.rt.timing, tk = T.tick(t + 0.12), b = Math.floor(tk / 1920); if (this.mb === undefined || Math.abs(b - this.mb) > 2) this.mb = b;
-    while (this.mb < b) { this.mb++; const s = T.sec(this.mb * 1920), p = T.pos(this.mb * 1920); if (s > t - 0.01) audio.play(p.b === 0 ? 'metroHi' : 'metroLo', this.virt ? 0 : this.source.ctxOf(s + this.off + this.sOff * this.rate), 0.7); }
+    while (this.mb < b) { this.mb++; const s = T.sec(this.mb * 1920), p = T.pos(this.mb * 1920); if (s > t - 0.01) audio.play(p.b === 0 ? 'metroHi' : 'metroLo', this.source.ctxOf(s + this.off + this.sOff * this.rate), 0.7); }
   }
   fail() { if (this.ended) return; this.ended = true; this.source.pause(); audio.stopScheduled(); this.input && (this.input.enabled = false); this.cb.onFail?.(this.score.result()); }
 
@@ -131,8 +141,7 @@ export class PlaySession {
   frame(x = perf()) {
     if (this.dead) return;
     const dt = clamp(x - this.last, 0, 0.1); this.last = x; audio.tick(); this.source.poll(); this.input?.poll();
-    if (this.virt && !this.virt.played && x >= this.virt.x0 + (this.virt.go - this.virt.t0) / this.rate - 0.12) { this.virt.played = true; this.source.play(this.virt.go); }
-    const run = this.state === 'playing'; let t = run ? this.timeAt(x) : (this.pausedAt ?? this.lastT + this.off ?? 0) - this.off; if (!Number.isFinite(t)) t = this.startSec - this.off;
+    const run = this.state === 'playing'; let t = run ? this.timeAt(x) : (this.pausedAt ?? (this.lastT === undefined ? NaN : this.lastT + this.off)) - this.off; if (!Number.isFinite(t)) t = this.startSec - this.off;
     if (run) {
       if (this.replay) this.feedReplay(t - this.jOff * this.rate);
       this.judge.advance(t - this.jOff * this.rate); this.judge.updateHolds(t - this.jOff * this.rate); this.schedule(t); this.metro(t); this.lastT = t;
@@ -151,7 +160,7 @@ export class PlaySession {
   draw(t, dt) {
     const R = this.renderer, endMsg = this.finishAt && !this.preview && this.score.fullCombo, main = this.segs[mainSeg(this.rt, t)], segs = pose(this.rt, this.segs, t); this.stage = main.stage;
     if (this.scanSeg) for (const q of segs) q.scanY = q.rt.spec.stage.kind === 'scan' ? scanY(this.rt.timing, q.rt.spec, t) : 0;
-    const s = { segs, main, all: this.rt, score: this.score, t, dt, opts: this.opts, hud: this.hud, jacket: this.jacket, paused: this.state !== 'playing', progress: this.preview ? null : clamp(t / Math.max(1, this.rt.end), 0, 1), label: this.judge.auto && !this.preview ? 'AUTO' : this.replay ? 'REPLAY' : null };
+    const s = { segs, main, all: this.rt, score: this.score, t, dt, opts: this.opts, hud: this.hud, jacket: this.jacket, paused: this.state !== 'playing', progress: this.preview ? null : clamp(t / Math.max(1, this.rt.end), 0, 1), label: this.replay ? 'REPLAY' : null };
     if (endMsg) s.banner = this.score.allTop ? 'ALL ' + this.spec.judge.tiers[0].name : 'FULL COMBO';
     R.prepare(s); R.game(s);
   }
