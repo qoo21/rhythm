@@ -1,5 +1,6 @@
 // 音ゲー仕様(Spec)のデータ定義。ここにある既定値に、保存された差分を重ねて使う。
 import { clamp, clone, isNum, merge, uid } from '../core/util.js';
+import { normDirs } from '../core/dir.js';
 import { normG } from '../core/grad.js';
 import { normFall } from '../core/fall.js';
 
@@ -26,7 +27,7 @@ export const D_LINE = D_STAGE.lines[0];
 
 export const D_NOTE = {
   id: '', name: '新しいノーツ', help: '', long: false,
-  trig: 'press', dir: 'any', diag: 45, dirRule: 'free', fingers: 1, // diag: 右上・左上などの斜めの向きを、真上から何度傾けるか
+  trig: 'press', dir: 'any', diag: 45, dirs: null, dirAny: false, dirRule: 'free', fingers: 1, // diag: 右上・左上などの斜めの向きを、真上から何度傾けるか  dirs: 置ける向きを決めるとき、[[向き, 傾き], …](dir.js)  dirAny: そのとき、向きを決めないフリックも置けるか
   win: 1, winCustom: null, best: false, area: null,
   w: 3, weight: 1, life: 1, combo: true,
   hold: 'follow', tick: 0.5, tickWeight: 0.2, grace: 120, tail: 'keep', tailDir: 'any', tailWin: 2, bodyArea: 0.7, relay: true, mashRate: 8, headAs: '', tailAs: '',
@@ -108,7 +109,7 @@ export function normNote(n) {
   r.trig = oneOf(r.trig, TRIGS, 'press');
   r.win = num(r.win, 1, 0.1, 10); r.tailWin = num(r.tailWin, 2, 0.1, 10);
   r.w = num(r.w, 1, 0.1, 64); r.fingers = Math.round(num(r.fingers, 1, 1, 10));
-  r.diag = num(r.diag, 45, 5, 85); r.weight = num(r.weight, 1, 0, 100); r.tickWeight = num(r.tickWeight, 0.2, 0, 100); r.life = num(r.life, 1, 0, 100);
+  r.diag = num(r.diag, 45, 5, 85); r.dirs = normDirs(r.dirs); r.dirAny = !!r.dirs && (!!r.dirAny || !r.dirs.length); r.weight = num(r.weight, 1, 0, 100); r.tickWeight = num(r.tickWeight, 0.2, 0, 100); r.life = num(r.life, 1, 0, 100);
   r.tick = num(r.tick, 0.5, 0, 64); r.grace = num(r.grace, 120, 0, 2000); r.mashRate = num(r.mashRate, 8, 0.5, 40);
   r.area = isNum(r.area) ? clamp(r.area, 0, 64) : null; r.bodyArea = num(r.bodyArea, 0.7, 0, 64);
   r.look.shape = oneOf(r.look.shape, SHAPES, 'bar'); r.look.surf = oneOf(r.look.surf, SURFS.map((q) => q[0]), 'gloss');

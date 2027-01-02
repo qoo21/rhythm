@@ -118,9 +118,10 @@ export class Channels {
       }
     }
     for (const c of this.map.values()) c.seal();
+    this.by = new Map(); for (const [k, c] of this.map) { const i = k.lastIndexOf('|'), g = k.slice(0, i); if (!this.by.has(g)) this.by.set(g, []); this.by.get(g)[+k.slice(i + 1)] = c; } // 毎コマ何十回も引くので、対象ごとにまとめておく
   }
-  get(target, id = 0) { return this.map.get(target + '|' + id) || null; }
-  val(target, id, t) { const c = this.map.get(target + '|' + id); return c ? c.value(t) : TARGETS[target].base; }
+  get(target, id = 0) { return this.by.get(target)?.[id] || null; }
+  val(target, id, t) { const c = this.by.get(target)?.[id]; return c ? c.value(t) : TARGETS[target].base; }
 }
 
 /** レイヤーごとの「流れた距離」。速さを時間で積分した折れ線。単位は等速時の秒。 */

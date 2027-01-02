@@ -43,7 +43,8 @@ async function watchUpdate() {
 async function main() {
   const root = document.getElementById('app'); render(html`<${App} />`, root);
   // 最初の操作で音を使えるようにする。電話などで止められたあとも、次に触れたときに戻す
-  const un = () => { if (!audio.ready) audio.unlock(); }; for (const k of ['pointerdown', 'keydown', 'touchend']) addEventListener(k, un, { capture: true, passive: true });
+  // (うまくいかないときに、叩くたびに試すと、そのたびに少し止まる端末がある。何度かだめなら、間をあける)
+  let miss = 0, tried = 0; const un = () => { if (audio.ready) { miss = 0; return; } const n = performance.now(); if (miss > 8 && n - tried < 3000) return; miss++; tried = n; audio.unlock(); }; for (const k of ['pointerdown', 'keydown', 'touchend']) addEventListener(k, un, { capture: true, passive: true });
   document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false }); document.addEventListener('contextmenu', (e) => { if (!/INPUT|TEXTAREA/.test(e.target.tagName)) e.preventDefault(); });
   document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
   addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer?.files?.length && get().route.name !== 'play') importFiles([...e.dataTransfer.files]); });

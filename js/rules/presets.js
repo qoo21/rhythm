@@ -41,6 +41,10 @@ error "この仕様に無い種類「{a.type}」です"
   for a
   unless a.known
 
+warn "この向きのフリックは、仕様では置けません"
+  for a
+  unless a.dirOk
+
 error "{a.name}が短すぎます（{ms(a.length)}）"
   for a
   when a.long and a.judged and a.length < 最短の間隔

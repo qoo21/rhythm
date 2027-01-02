@@ -8,7 +8,7 @@ import { audio } from '../audio/engine.js';
 
 const android = /Android/.test(navigator.userAgent), reduce = matchMedia('(prefers-reduced-motion: reduce)').matches, coarse = matchMedia('(pointer: coarse)').matches;
 /** 版の番号。OPTIONS → DATA に出る。一部のファイルだけ置きかえたときに、新しくなったか確かめられる。sw.js の番号とそろえる。 */
-export const VERSION = '7(2026年12月30日)';
+export const VERSION = '8(2027年1月2日)';
 export const DEF_SETTINGS = {
   speed: {}, fall: {}, volMaster: 1, volMusic: 0.8, volSe: 0.7, volYt: 80, seMode: android ? 'chart' : 'tap', seEmpty: false,
   judgeOffset: 0, audioOffset: 0, visualOffset: 0, youtubeOffset: 0,
@@ -59,7 +59,7 @@ export async function saveScore(song, chart, res) {
   const { rec, hits, lifeLog, ...r } = res, key = chart.id, old = st.best[key], better = !old || r.score > old.score;
   const n = { ...(better ? r : old), plays: (old?.plays || 0) + 1, fullCombo: !!(old?.fullCombo || r.fullCombo), cleared: !!(old?.cleared || r.cleared), allTop: !!(old?.allTop || r.allTop), prev: old?.score || 0 };
   set((s) => ({ best: { ...s.best, [key]: n } })); await db.put('scores', key, { key, ...n }).catch(() => {});
-  if (rec && better && rec.length) await db.put('replays', key, { rec, at: r.at, opts: res.replayOpts, score: r.score }).catch(() => {});
+  if (rec && better && rec.length) await db.put('replays', key, { rec: rec.list ? rec.list() : rec, at: r.at, opts: res.replayOpts, score: r.score }).catch(() => {});
   return { better, old };
 }
 

@@ -1,5 +1,5 @@
 // オフラインでも遊べるように、自分のページのファイルだけを端末に置く。YouTube などの外部には触らない。
-const V = 'otograph-v7', Q = '?v=' + V.split('-v')[1]; // index.html の読み込みに付いている番号と同じもの
+const V = 'otograph-v8', Q = '?v=' + V.split('-v')[1]; // index.html の読み込みに付いている番号と同じもの
 const FIRST = ['./', './index.html', './preset.json', './manifest.webmanifest', ...['css/app.css', 'css/editor.css', 'css/abyss.css', 'css/scan.css', 'css/fonts.css', 'js/vendor/codemirror.js'].map((f) => './' + f + Q)];
 // 新しい版への入れ替わりは、ホームの画面から頼まれたとき('swap'。js/main.js の watchUpdate)か、開いているページが全部閉じたとき。
 // 入れた直後に勝手に入れ替えると、読み込みの途中に重なって、次の開き直しが止まることがある

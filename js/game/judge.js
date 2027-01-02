@@ -8,6 +8,7 @@ import { sampleAt } from './compile.js';
 const EARLY_BIAS = 0.03; // 同じ場所に連続するノーツは、少し手前(先)のものを優先する
 const PART_WAIT = 0.09; // 複数指ノーツで、残りの指を待つ時間
 const SWAP_WAIT = 1.2; // 自動から手に替えたとき、押し続けるノーツに指を置くまで待つ時間
+const STILL = 0.06; // 「触れるだけ」のノーツで、時刻の直前に指があったとみなす時間
 const tmp = [0, 0];
 
 const DIRS = { up: -90, down: 90, left: 180, right: 0 };
@@ -112,12 +113,11 @@ export class Judge {
       case 'touch': {
         const tc = this.covered(it);
         if (t < it.t) { if (tc && it.t - t <= w.maxE * s) it.seen = t; return; }
-        if (!it.passed) { // ちょうどの時刻に触れていたか、直前まで触れていたか
-          it.passed = true;
-          if (tc) return this.finish(it, 0, 0, tc);
-          if (it.seen >= it.t - w.maxE * s) { const dt = it.seen - it.t; return this.finish(it, it.bin ? 0 : this.tierOf(it, dt, s), dt, null); }
-        }
-        if (tc && t - it.t <= w.maxL * s) return this.finish(it, it.bin ? 0 : this.tierOf(it, t - it.t, s), t - it.t, tc);
+        const first = !it.passed; it.passed = true;
+        if (tc) { // ちょうどの時刻に触れていた(知らせが遅れて届いたときは、直前の seen でわかる)か、あとから触れた
+          const dt = first || it.seen >= it.t - STILL ? 0 : t - it.t;
+          if (dt <= w.maxL * s) return this.finish(it, dt && !it.bin ? this.tierOf(it, dt, s) : 0, dt, tc);
+        } else if (it.seen >= it.t - w.maxE * s) { const dt = it.seen - it.t; return this.finish(it, it.bin ? 0 : this.tierOf(it, dt, s), dt, null); } // 直前まで触れていた
         if (t - it.t > w.maxL * s) this.finish(it, this.nT, 0, null);
         return;
       }
@@ -214,6 +214,8 @@ export class Judge {
     sampleAt(n.S, t, tmp); const a = n.ty.bodyArea + this.areaAdd;
     return tc.hits.some((h) => h.line === n.line && h.u1 >= tmp[0] - a && h.u0 <= tmp[0] + tmp[1] + a);
   }
+  /** 指があることだけを覚える(ノーツは取らない)。曲が止まっている間に置いた指や、見失った指が戻ったとき。 */
+  place(id, t, hits, y = 0, key = false) { const o = this.touches.get(id); this.advance(t); if (o) { o.hits = hits; o.y = y; } else this.touches.set(id, { id, hits, y, key, g: 0, gUsed: -1, t }); if (!this.auto) this.recheck(t); }
   move(id, t, hits, y = 0) {
     const tc = this.touches.get(id);
     if (!tc) return;
@@ -228,8 +230,8 @@ export class Judge {
   }
 
   choose(tc, t, trig, ang = null, hits2 = null) {
-    const s = this.winScale();
-    let best = null, bc = Infinity; this.cost = Infinity;
+    const s = this.winScale(), early = this.pick === 'earliest';
+    let best = null, bc = Infinity, bo = 0, under = null; this.cost = Infinity;
     for (const it of this.active) {
       if (it.done || it.trig !== trig || it.arm) continue;
       const dt = t - it.t;
@@ -243,9 +245,12 @@ export class Judge {
       let cu = 0;
       for (const h of tc.hits) if (h.line === it.n.line) cu = Math.abs((h.u0 + h.u1) / 2 - it.x - it.w / 2) / (it.w + 1);
       const lat = o * this.latK + cu * 0.004;
-      const c = this.pick === 'earliest' ? it.t + lat * 0.5 : (dt >= 0 ? dt : -dt + (this.pick === 'combo' ? EARLY_BIAS : 0)) + lat;
-      if (c < bc) { bc = c; best = it; }
+      const c = early ? it.t + lat * 0.5 : (dt >= 0 ? dt : -dt + (this.pick === 'combo' ? EARLY_BIAS : 0)) + lat;
+      if (c < bc) { bc = c; best = it; bo = o; }
+      if (early && o === 0 && (!under || it.t < under.t)) under = it;
     }
+    // 先に来るノーツを優先する仕様でも、となりの余白だけで届いているノーツより、指の真下にあって時刻も近いノーツを取る(押したのに、目の前のノーツが反応しないのを防ぐ)
+    if (bo > 0 && under && Math.abs(t - under.t) < Math.abs(t - best.t)) { best = under; bc = under.t; }
     this.cost = bc; return best;
   }
 
@@ -309,6 +314,7 @@ export class Judges {
     let k = -1, c = Infinity; if (!this.auto) this.J.forEach((j, i) => { j.advance(t); const tc = { id, hits: hits[i], y, key }; if (j.choose(tc, t, 'press') && j.cost < c) { c = j.cost; k = i; } if (key && j.spec.keyFlick && j.choose(tc, t, 'flick') && j.cost < c) { c = j.cost; k = i; } });
     if (k < 0) k = this.main(t); let used = null; this.J.forEach((j, i) => { const u = j.press(id, t, hits[i], y, key, i !== k); if (i === k) used = u; }); return used;
   }
+  place(id, t, hits, y = 0, key = false) { this.J.forEach((j, i) => j.place(id, t, hits[i], y, key)); }
   move(id, t, hits, y = 0) { this.J.forEach((j, i) => j.move(id, t, hits[i], y)); }
   flick(id, t, ang, g = -2, from = null) {
     if (this.auto) return null; let k = -1, c = Infinity;

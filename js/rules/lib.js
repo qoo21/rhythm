@@ -2,6 +2,7 @@
 import { TPB } from '../core/timing.js';
 import { chartParts, endTick, partAt, pathAt } from '../game/compile.js';
 import { END_NONE, END_SELF, REV_EV, SPEC_EV } from '../spec/model.js';
+import { okDirs } from '../spec/flick.js';
 import { Du, RuleError, Tm, fmt, order, same, truthy } from './lang.js';
 
 const EPS = 2; // 同じ時刻とみなす tick の差
@@ -69,7 +70,7 @@ export const PROPS = {
     type: p('str', (n) => n.n.k, '種類の id。仕様の中での名前("tap" など)'), name: p('str', (n) => n.name, '種類の名前("タップ" など)'), known: p('bool', (n) => !!n.d, 'その種類が、仕様にあるか'),
     long: p('bool', (n) => !!n.n.p, '長いノーツか(スライド・ホールドなど)'), tap: p('bool', (n) => !n.n.p && n.d?.trig === 'press', '短い「押す」ノーツか'), press: p('bool', (n) => n.H?.trig === 'press', '始まりが「押す」か。長いノーツも含みます'), flick: p('bool', (n) => n.H?.trig === 'flick', '始まりが「はじく」か'), tailFlick: p('bool', (n) => n.Z?.trig === 'flick', '終わりが「はじく」か'), trace: p('bool', (n) => n.H?.trig === 'touch', '「触れるだけ」のノーツか'), release: p('bool', (n) => n.H?.trig === 'release', '「離す」ノーツか'), mine: p('bool', (n) => n.H?.trig === 'avoid', '「避ける」ノーツ(地雷)か'), guide: p('bool', (n) => !!n.d && n.d.trig === 'none' && (!n.n.p || n.d.hold === 'free'), '判定しない飾りか(ガイド線など)'), mash: p('bool', (n) => !!n.n.p && n.d?.hold === 'mash', '連打のノーツか'), hold: p('bool', (n) => !!n.n.p && n.d?.hold === 'press', '「押し続ける」長いノーツか'),
     head: p('str', (n) => (n.H && n.H.trig !== 'none' ? n.H.name : null), '始点のノーツの名前。始点が無いときは none'), tail: p('str', (n) => (n.Z ? n.Z.name : null), '終点のノーツの名前。終点が無いときは none'), hasHead: p('bool', (n) => !!n.H && n.H.trig !== 'none', '始点があるか'), hasTail: p('bool', (n) => !!n.Z && n.Z.trig !== 'none', '終点があるか'), judged: p('bool', (n) => !!n.d && !(n.d.trig === 'none' && (!n.n.p || n.d.hold === 'free')) , '判定があるか'),
-    fingers: p('num', (n) => n.d?.fingers || 1, '取るのに必要な指の数'), dir: p('num', (n) => n.n.v?.dir ?? DIR[n.H?.dir] ?? null, 'はじく向き(度)。右0、上-90、左180、下90。決めていないときは none'), speed: p('num', (n) => n.n.v?.speed ?? 1, '個別の速さ(倍)'), value: p('num', (n) => n.n.v?.v ?? 0, '個別値 v'),
+    fingers: p('num', (n) => n.d?.fingers || 1, '取るのに必要な指の数'), dir: p('num', (n) => n.n.v?.dir ?? DIR[n.H?.dir] ?? null, 'はじく向き(度)。右0、上-90、左180、下90。決めていないときは none'), dirOk: p('bool', (n) => !n.d || okDirs(n.n, n.spec), 'はじく向きが、仕様で置ける向きか。向きを決めていないときは true'), speed: p('num', (n) => n.n.v?.speed ?? 1, '個別の速さ(倍)'), value: p('num', (n) => n.n.v?.v ?? 0, '個別値 v'),
     layer: p('num', (n) => (n.n.y || 0) + 1, 'レイヤーの番号(1から)'), layerName: p('str', (n) => n.layers[n.n.y || 0]?.name || '', 'レイヤーの名前'), line: p('num', (n) => (n.n.n || 0) + 1, '判定ラインの番号(1から)'), lanes: p('num', (n) => n.spec.stage.lanes, 'その場所のレーンの数'), spec: p('str', (n) => n.spec.name, 'その場所の仕様の名前'),
     points: p(L('point'), (n) => n.points, '始点・中継点・終点の一覧'), relays: p(L('point'), (n) => n.points.filter((q) => q.type === 'relay'), '中継点だけの一覧'), index: p('num', (n) => n.idx, '譜面の中で何番目のノーツか(1から)'),
   },

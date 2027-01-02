@@ -17,7 +17,7 @@ const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 const thin = (snap, px, min) => { if (px / snap >= min) return snap; for (let d = Math.min(snap, Math.floor(px / min)); d > 1; d--) if (snap % d === 0) return d; return 1; };
 
 /** はじく向き(度)。ノーツごとの指定が無ければ、種類の向き。どこでもよいときは上。斜めは、種類ごとの傾きに合わせる。 */
-const dirDeg = (v, d, diag) => (typeof v === 'number' ? realDir(v, diag) : { up: -90, down: 90, left: 180, right: 0 }[d] ?? -90);
+const dirDeg = (v, d, k) => (typeof v === 'number' ? realDir(v, k) : { up: -90, down: 90, left: 180, right: 0 }[d] ?? -90);
 export class Timeline {
   constructor(cv, core, o) { this.cv = cv; this.c = core; this.o = o; this.ps = new Map(); this.act = null; this.hover = null; this.peaks = null; this.sp = core.spec; this.E = null; this.touch = o.touch; this.need = true; this.off = []; this.fr = []; this.bind(); this.un = core.on(() => { this.need = true; }); }
   dispose() { this.off.forEach((f) => f()); this.un(); }
@@ -130,7 +130,7 @@ export class Timeline {
       const Z = c.endDef(n, true), last = n.p.length - 1; n.p.forEach((q, i) => {
         const y = this.y(q.t); if (i < last) { this.dot(g, this.at(n, i), q.k, y, nh, q.g?.c || fill); return; }
         if (!Z.def || (Z.own && d.tail === 'none')) { this.none(g, q, y, nh, sel); return; } if (!Z.own) { this.headBar(g, q, y, nh * 0.86, Z.def, this.color({ ...n, x: q.x }, Z.def), dark, sel, n.v?.dir); return; }
-        this.bar(g, q.x, q.w, y, nh * 0.72, d.tail === 'flick' ? '#ff4f93' : fill, dark, sel); if (d.tail === 'flick') this.arrow(g, this.x(q.x + q.w / 2), y - nh * 0.95, dirDeg(n.v?.dir, d.tailDir, d.diag), '#ff4f93');
+        this.bar(g, q.x, q.w, y, nh * 0.72, d.tail === 'flick' ? '#ff4f93' : fill, dark, sel); if (d.tail === 'flick') this.arrow(g, this.x(q.x + q.w / 2), y - nh * 0.95, dirDeg(n.v?.dir, d.tailDir, d), '#ff4f93');
       });
     }
     const y = this.y(n.t), H = n.p ? c.endDef(n, false) : { def: d, own: true };
@@ -142,7 +142,7 @@ export class Timeline {
   /** ノーツの頭。取り方がわかる印を付ける。 */
   headBar(g, q, y, nh, d, fill, dark, sel, dir) {
     const cx = this.x(q.x + q.w / 2); this.bar(g, q.x, q.w, y, nh * (d.trig === 'touch' ? 0.62 : 1), fill, dark, sel, d.look.color2);
-    if (d.trig === 'flick') this.arrow(g, cx, y - nh * 1.05, dirDeg(dir, d.dir, d.diag), fill); else if (d.trig === 'avoid') { g.strokeStyle = '#fff'; g.lineWidth = 2; const r = nh * 0.3; g.beginPath(); g.moveTo(cx - r, y - r); g.lineTo(cx + r, y + r); g.moveTo(cx + r, y - r); g.lineTo(cx - r, y + r); g.stroke(); } else if (d.trig === 'release') this.arrow(g, cx, y - nh * 0.9, -90, '#fff');
+    if (d.trig === 'flick') this.arrow(g, cx, y - nh * 1.05, dirDeg(dir, d.dir, d), fill); else if (d.trig === 'avoid') { g.strokeStyle = '#fff'; g.lineWidth = 2; const r = nh * 0.3; g.beginPath(); g.moveTo(cx - r, y - r); g.lineTo(cx + r, y + r); g.moveTo(cx + r, y - r); g.lineTo(cx - r, y + r); g.stroke(); } else if (d.trig === 'release') this.arrow(g, cx, y - nh * 0.9, -90, '#fff');
   }
   /** 始点・終点が「なし」の所。つかめるように、点線だけ見せる。 */
   none(g, q, y, nh, sel) { const a = this.x(q.x), b = this.x(q.x + q.w), m = (a + b) / 2, W = Math.max(10, b - a); g.strokeStyle = sel ? this.K.sel : '#fff'; g.lineWidth = sel ? 2.2 : 1.4; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(m - W / 2, y); g.lineTo(m + W / 2, y); g.stroke(); g.setLineDash([]); void nh; }
@@ -240,7 +240,7 @@ export class Timeline {
     if (c.tool === 'event' && !erase && c.evType === SPEC_EV && (h.k === 'lane' || h.k === 'body')) { c.addEvent(t); this.o.onEvent?.(); return; }
     if (h.k === 'ev') { if (add) { c.evSel.has(h.id) ? c.evSel.delete(h.id) : c.evSel.add(h.id); } else if (!c.evSel.has(h.id)) { c.evSel = new Set([h.id]); c.sel.clear(); } const sv = c.chart.events.find((q) => q.i === h.id && q.k === SPEC_EV); this.act = sv ? { kind: 'cut', id: sv.i, t: sv.t, o: sv.t, t0: t, y } : { kind: 'evmove', t0: t, dt: 0, y }; c.bump(); this.o.onEvent?.(); return; }
     if (h.k === 'evcol') { if (c.tool === 'event' || e.detail >= 2) { c.addEvent(t); this.o.onEvent?.(); } else { this.o.seek(t); c.evSel.clear(); c.bump(); } return; }
-    if (c.tool === 'relay' && !(h.n && h.i >= 0 && h.k !== 'body')) { this.startRelay(x, y, u); return; }
+    if (c.tool === 'relay' && !(h.n?.p && h.k !== 'body')) { const n = this.bandAt(x, y); this.use(c.spec); if (n) { this.startRelay(n, x, y); return; } } // 帯の上だけに置く。点を押したら、その点を選ぶ
     if (h.n) {
       if (h.k === 'body' && c.tool === 'put' && !c.def(c.type).long && !c.sel.has(h.n.i)) { this.startPut(x, y, u, t); return; }
       if (add && c.sel.has(h.n.i)) { c.sel.delete(h.n.i); c.pt = null; c.fresh = false; c.pop = false; c.bump(); return; } const was = c.sel.has(h.n.i) && !c.fresh; if (!c.sel.has(h.n.i)) { if (!add) c.sel.clear(); c.sel.add(h.n.i); c.evSel.clear(); } const p0 = c.pt; c.fresh = false; c.pt = h.k === 'body' ? null : { id: h.n.i, i: h.i }; const pick = { n: h.n, i: h.i, again: was && (h.k === 'body' ? !p0 : p0?.id === h.n.i && p0.i === h.i) && c.pop }; c.bump(); const src = c.selected();
@@ -256,8 +256,8 @@ export class Timeline {
     if (f.k === 'all') { c.pt = null; this.act = { kind: 'move', src, prev: src, g: f.n, copy: e.altKey, ...base }; return true; }
     base.pick = one ? { n: f.n, i: f.i, again: f.n.p ? c.pt?.id === f.n.i && c.pt.i === f.i : true } : null;
     c.pt = { id: f.n.i, i: f.i }; if (f.k === 'L' || f.k === 'R') { this.act = one && f.n.p ? { kind: 'edge', side: f.k, id: f.n.i, i: f.i, o: this.at(f.n, f.i), ...base } : { kind: 'edge', side: f.k, src, o: f.n, ...base }; this.edgeTip(x, y); c.bump(); return true; }
-    // 「置く」のとき、枠の中でもノーツから離れた所を軽く叩いたら、そこへ新しく置く
-    const tap = c.tool === 'put' && f.dy > this.nh * 0.9 ? { x, y } : null;
+    // 「置く」「中継」のとき、枠の中でもノーツから離れた所を軽く叩いたら、そこへ新しく置く
+    const tap = f.dy > this.nh * 0.9 && (c.tool === 'put' || (c.tool === 'relay' && this.bandAt(x, y))) ? { x, y } : null; this.use(c.spec);
     this.act = one && f.n.p ? { kind: 'point', id: f.n.i, i: f.i, o: this.at(f.n, f.i), tap, ...base } : { kind: 'move', src, prev: src, g: f.n, copy: e.altKey, tap, ...base }; c.bump(); return true;
   }
   /** 見た目が重なっている、ほかのノーツ。長いノーツは、始点・中継点・終点を1つずつ数える。近い順。 */
@@ -276,8 +276,28 @@ export class Timeline {
     const q = C.L[(C.L.findIndex(at) + 1) % C.L.length]; c.sel = new Set([q[0]]); c.evSel.clear(); c.pt = { id: q[0], i: q[1] }; c.fresh = false; c.pop = true; return true;
   }
   startPut(x, y, u, t) { const c = this.c; c.sel.clear(); c.evSel.clear(); c.pt = null; const g = c.make(u, t); this.act = { kind: 'put', ghost: g, u0: u, t0: t, x, y, long: !!g.p, far: false }; this.tipFor(x, y); c.bump(); }
-  startRelay(x, y, u) { const c = this.c, n = c.relayTarget(u, this.t(y)); if (!n) { this.o.msg?.(c.chart.notes.some((q) => q.p) ? 'スライドなど、長いノーツの上を押してください' : '先に、スライドなどの長いノーツを置いてください'); this.act = { kind: 'pan', y, v: c.view }; return; } this.act = { kind: 'relay', base: n, x, y }; this.relayTo(x, y); }
-  relayTo(x, y) { const c = this.c, a = this.act, r = c.withRelay(a.base, c.snapT(this.t(y)), this.u(x)); a.note = r.note; a.i = r.i; const q = this.at(r.note, r.i); a.tip = `${c.timing.label(q.t)}　${fmtX(q.x)}〜${fmtX(q.x + q.w)}`; a.tx = x; a.ty = y - (this.touch ? 96 : 56); }
+  /**
+   * (x, y) にある、長いノーツの帯。中継を置く相手を決める。帯から離れていれば null(何も置かない)。
+   * 重なっているときは、選んでいるもの → 手前のレイヤーのもの を取る。
+   */
+  bandAt(x, y) {
+    const c = this.c, t = this.t(y), tol = this.touch ? 12 : 5; let best = null, bd = Infinity;
+    for (const n of c.chart.notes) {
+      if (n.t >= t) break; if (!n.p || (n.n || 0) !== c.line || t >= endTick(n) || !c.free(n) || c.defOf(n).hold === 'mash') continue; this.at0(n.t);
+      const q = pathAt(n, t), d = Math.max(0, this.x(q.x) - x, x - this.x(q.x + q.w)), v = d - (c.sel.has(n.i) ? 2 : 0) - (n.y || 0) * 0.01; if (d <= tol && v <= bd) { bd = v; best = n; }
+    }
+    return best;
+  }
+  startRelay(n, x, y) { this.act = { kind: 'relay', base: n, x, y, moved: false }; this.relayTo(x, y); }
+  /** 下書きのとおりに中継を置いて、その点を選ぶ。 */
+  putRelay(a) { const c = this.c; if (a.note || a.i >= 0) { c.sel = new Set([a.base.i]); c.evSel.clear(); c.pt = { id: a.base.i, i: a.i }; c.fresh = c.pop = false; } if (a.note) { c.replace(a.base.i, a.note); this.o.placed?.(a.note, true); } else if (a.i < 0) this.o.msg?.(a.tip); }
+  /** 中継を置く下書き。押しただけなら帯の形は変えず、左右にずらしたぶんだけ曲げる。 */
+  relayTo(x, y) {
+    const c = this.c, a = this.act, n = a.base, t = c.insideT(n, this.t(y)); a.note = null; a.i = -2; a.tx = x; a.ty = y - (this.touch ? 96 : 56); if (t === null) { a.tip = '刻みを細かくすると、ここに置けます'; return; }
+    this.at0(n.t); if (Math.abs(x - a.x) > (this.touch ? 9 : 4)) a.moved = true; const p = pathAt(n, t), on = n.p.findIndex((q, k) => q.t === t && k < n.p.length - 1); let q;
+    if (on >= 0) { a.i = on; q = n.p[on]; } else { const r = c.withRelay(n, t, p.x + p.w / 2 + (a.moved ? this.u(x) - this.u(a.x) : 0)); a.note = r.note; a.i = r.i; q = r.note.p[r.i]; } // もう点がある所では、足さずにその点を選ぶ
+    a.tip = `${c.timing.label(q.t)}　${fmtX(q.x)}〜${fmtX(q.x + q.w)}`;
+  }
   tipFor(x, y) { const a = this.act, n = a.ghost; if (!n) return; a.tip = `${this.c.timing.label(n.t)}　${fmtX(n.x)}〜${fmtX(n.x + n.w)}`; a.tx = x; a.ty = y - (this.touch ? 92 : 52); }
   edgeTip(x, y) { const a = this.act, n = this.c.chart.notes.find((q) => q.i === (a.id ?? a.o.i)); if (!n) return; const q = a.id !== undefined ? this.at(n, a.i) : n; a.tip = `幅 ${fmtX(q.w)}　${fmtX(q.x)}〜${fmtX(q.x + q.w)}`; a.tx = x; a.ty = this.y(q.t) - (this.touch ? 92 : 58); }
   move(e) {
@@ -306,7 +326,7 @@ export class Timeline {
   over(x, y, e) {
     const c = this.c; if (c.segs.length > 1 && x < this.w - this.mini && x > this.lx && !c.playing && c.focus(c.segAt(Math.max(0, this.t(y))).k)) c.bump(); this.use(c.spec);
     const fh = this.frameHit(x, y), bar = !fh && this.barHit(x, y), h = fh ? null : bar ? { k: 'bar' } : this.hit(x, y), H = { x, y, fh, bar }; let cur; const bad = this.lint?.get((h?.n || fh?.n)?.i); if (bad) { H.msg = bad.msg; H.sev = bad.sev; } this.use(c.spec);
-    if (fh) cur = fh.k === 'L' || fh.k === 'R' ? 'ew-resize' : 'move'; else if (bar) cur = 'grab'; else if (h.k === 'mini' || h.k === 'gut') cur = 'ns-resize'; else if (h.k === 'ev') cur = 'grab'; else if (c.tool === 'relay' && !(h.n && h.i >= 0 && h.k !== 'body') && h.k !== 'evcol') { const n = c.relayTarget(this.u(x), this.t(y)); if (n) H.relay = c.withRelay(n, c.snapT(this.t(y)), this.u(x)); cur = n ? 'copy' : 'not-allowed'; } else { cur = h.n && c.tool !== 'erase' ? ((h.k === 'L' || h.k === 'R') && !h.n.p ? 'ew-resize' : 'grab') : 'crosshair'; if (c.tool === 'put' && !e.shiftKey && (h.k === 'lane' || (h.k === 'body' && !c.def(c.type).long))) H.ghost = c.make(this.u(x), c.snapT(this.t(y))); }
+    if (fh) cur = fh.k === 'L' || fh.k === 'R' ? 'ew-resize' : 'move'; else if (bar) cur = 'grab'; else if (h.k === 'mini' || h.k === 'gut') cur = 'ns-resize'; else if (h.k === 'ev') cur = 'grab'; else if (c.tool === 'relay' && h.k !== 'evcol' && !(h.n?.p && h.k !== 'body')) { const n = this.bandAt(x, y), q = n && c.insideT(n, this.t(y)); if (q && !n.p.some((b) => b.t === q)) { const m = pathAt(n, q); H.relay = c.withRelay(n, q, m.x + m.w / 2); } this.use(c.spec); cur = n ? 'copy' : 'default'; } else { cur = h.n && c.tool !== 'erase' ? ((h.k === 'L' || h.k === 'R') && !h.n.p ? 'ew-resize' : 'grab') : 'crosshair'; if (c.tool === 'put' && !e.shiftKey && (h.k === 'lane' || (h.k === 'body' && !c.def(c.type).long))) H.ghost = c.make(this.u(x), c.snapT(this.t(y))); }
     this.cv.style.cursor = cur; this.hover = H; this.need = true;
   }
   boxSel() { const a = this.act, c = this.c, x0 = Math.min(a.box[0], a.box[2]), x1 = Math.max(a.box[0], a.box[2]), ya = this.t(a.box[3]), t0 = Math.min(a.t0, ya), t1 = Math.max(a.t0, ya); a.box[1] = this.y(a.t0); const s = new Set(a.base); for (const n of c.chart.notes) if ((n.n || 0) === c.line && c.free(n) && this.at0(n.t) && n.t >= t0 && n.t <= t1 && this.x(n.x + n.w) > x0 && this.x(n.x) < x1) s.add(n.i); c.sel = s; const E = new Set(); if (x1 > this.ex) for (const e of c.allEvents()) if (e.t >= t0 && e.t <= t1) E.add(e.i); c.evSel = E; c.bump(); }
@@ -316,10 +336,11 @@ export class Timeline {
     if (this.pq) this.pinchTo(); const had = this.ps.delete(e.pointerId); clearInterval(this.tmr); this.need = true; if (!had) return; if (this.pinch) { if (!this.ps.size) this.pinch = null; this.act = null; return; } const a = this.act, c = this.c; this.act = null; if (!a || cancel) return;
     if (a.kind === 'rev') { const len = Math.abs(a.b - a.a); if (len < 4) { const s = c.selected(), one = c.timing.sigAt(a.a).len; if (s.length > 1) { const lo = Math.min(...s.map((n) => n.t)), hi = Math.max(...s.map(endTick)), st = TPB / Math.max(1, c.snap || 4); c.addRev(lo, hi + st); } else c.addRev(a.a, a.a + one); } else c.addRev(Math.min(a.a, a.b), Math.max(a.a, a.b)); this.o.onEvent?.(); c.bump(); return; }
     if (a.kind === 'cut') { if (a.moved && a.t !== a.o) c.patchEvent(a.id, { t: a.t }); c.bump(); return; }
+    if (a.tap && !a.moved && c.tool === 'relay') { const n = this.bandAt(a.tap.x, a.tap.y); if (n) { this.startRelay(n, a.tap.x, a.tap.y); const r = this.act; this.act = null; this.putRelay(r); } this.use(c.spec); c.bump(); return; }
     if (a.pick && !a.moved) { // 軽く押しただけ: 1度目は小窓を出す。もう一度押すと、重なっている別のノーツへ移る
       const { n, i, again } = a.pick; this.use(c.spec); if (again && c.sel.size === 1 && this.cycle(n, i)) { c.bump(); return; } if (!(again && a.tap)) { c.pop = !(again && c.pop); c.bump(); return; }
     } else if (a.moved) c.pop = false;
-    if (a.kind === 'put') { if (a.wide) c.width = a.wide; c.addNotes([a.ghost]); this.o.placed?.(a.ghost); } else if (a.kind === 'relay' && a.note) { c.sel = new Set([a.note.i]); c.evSel.clear(); c.pt = { id: a.note.i, i: a.i }; c.fresh = false; c.replace(a.note.i, a.note); this.o.placed?.(a.note, true); } else if (a.kind === 'move' && a.moved && (a.dt || a.dx)) { if (a.copy) { c.addNotes(a.prev.map(({ i, ...n }) => n)); c.fresh = false; } else { const m = new Map(a.prev.map((n) => [n.i, n])); c.setNotes(c.chart.notes.map((n) => m.get(n.i) || n)); } } else if (a.tap && !a.moved) { const n = c.make(this.u(a.tap.x), c.snapT(this.t(a.tap.y))); c.addNotes([n]); this.o.placed?.(n); }
+    if (a.kind === 'put') { if (a.wide) c.width = a.wide; c.addNotes([a.ghost]); this.o.placed?.(a.ghost); } else if (a.kind === 'relay') this.putRelay(a); else if (a.kind === 'move' && a.moved && (a.dt || a.dx)) { if (a.copy) { c.addNotes(a.prev.map(({ i, ...n }) => n)); c.fresh = false; } else { const m = new Map(a.prev.map((n) => [n.i, n])); c.setNotes(c.chart.notes.map((n) => m.get(n.i) || n)); } } else if (a.tap && !a.moved) { const n = c.make(this.u(a.tap.x), c.snapT(this.t(a.tap.y))); c.addNotes([n]); this.o.placed?.(n); }
     c.bump();
   }
   abort() { this.act = null; clearInterval(this.tmr); this.need = true; }

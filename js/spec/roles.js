@@ -1,6 +1,7 @@
 // 仕様の中から、役目(押す・はじく・触れる・なぞる・飾り)に合うノーツを探す。
 // 画像から読み取った譜面や、ほかの形式から読み込んだ譜面を、今の標準の仕様の種類に当てはめるときに使う。
 import { hexRgb } from '../core/util.js';
+import { fitNote } from './flick.js';
 
 /** 黄色〜だいだいのノーツか。同じ役目の中で「強いほう」とみなす。 */
 const gold = (n) => { const [r, g, b] = hexRgb(n.look.color), mx = Math.max(r, g, b), d = mx - Math.min(r, g, b); if (d < 0.25) return false; const h = 60 * (mx === r ? (g - b) / d : mx === g ? 2 + (b - r) / d : 4 + (r - g) / d); return h >= 22 && h <= 66; };
@@ -17,7 +18,7 @@ export function fitNotes(notes, spec) {
   for (const n of notes) {
     const k = to(n.k); if (!k) return null; const o = { ...n, k }; if (n.k === 'slideF') { o.z = to('flick'); if (!o.z) return null; }
     for (const e of ['h', 'z']) if (n[e] && ROLE[n[e]]) { const v = to(n[e]); if (!v) return null; if (v === k) delete o[e]; else o[e] = v; } // 始点・終点の種類。帯と同じなら書かない
-    out.push(o);
+    out.push(fitNote(o, spec));
   }
   return out;
 }

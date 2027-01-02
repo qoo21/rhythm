@@ -100,7 +100,7 @@ void main(){
   o=vec4(c.rgb,c.a*(1.-add));
 }`;
 
-const F = 13, STRIDE = F * 4, MAXQ = 6000; // 1頂点 = float11 + 色2つ
+const F = 13, STRIDE = F * 4, MAXQ = 6000, BOXES = 4; // 1頂点 = float11 + 色2つ
 
 /** 四角形をためて一度に描く。 */
 export class Batch {
@@ -112,14 +112,15 @@ export class Batch {
   init() {
     const gl = this.gl;
     this.prog = program(gl, VS, FS, 'batch');
-    this.vao = gl.createVertexArray(); gl.bindVertexArray(this.vao);
-    this.vbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo); gl.bufferData(gl.ARRAY_BUFFER, this.buf.byteLength, gl.DYNAMIC_DRAW);
-    const at = (i, n, t, norm, off) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, t, norm, STRIDE, off); };
-    at(0, 3, gl.FLOAT, false, 0); at(1, 2, gl.FLOAT, false, 12); at(2, 2, gl.FLOAT, false, 20); at(3, 4, gl.FLOAT, false, 28); at(4, 4, gl.UNSIGNED_BYTE, true, 44); at(5, 4, gl.UNSIGNED_BYTE, true, 48);
     const ix = new Uint16Array(MAXQ * 6);
     for (let i = 0, v = 0; i < ix.length; i += 6, v += 4) { ix[i] = v; ix[i + 1] = v + 1; ix[i + 2] = v + 2; ix[i + 3] = v; ix[i + 4] = v + 2; ix[i + 5] = v + 3; }
-    this.ibo = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW);
-    gl.bindVertexArray(null);
+    gl.bindVertexArray(null); this.ibo = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW);
+    // 前のコマの絵がまだ描かれている途中の箱へ書き込むと、描き終わるまで待たされる。箱をいくつか用意して、順番に使う
+    const at = (i, n, t, norm, off) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, t, norm, STRIDE, off); };
+    this.box = 0; this.boxes = Array.from({ length: BOXES }, () => {
+      const vao = gl.createVertexArray(), vbo = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, this.buf.byteLength, gl.DYNAMIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
+      at(0, 3, gl.FLOAT, false, 0); at(1, 2, gl.FLOAT, false, 12); at(2, 2, gl.FLOAT, false, 20); at(3, 4, gl.FLOAT, false, 28); at(4, 4, gl.UNSIGNED_BYTE, true, 44); at(5, 4, gl.UNSIGNED_BYTE, true, 48); gl.bindVertexArray(null); return { vao, vbo };
+    });
   }
   begin(w, h, tex, time) { this.w = w; this.h = h; this.tex = tex; this.time = time; this.n = 0; }
   setPar(shape, a, b, c, hx, hy, c1, c2) { this.p0 = shape; this.p1 = a; this.p2 = b; this.p3 = c; this.hx = hx; this.hy = hy; this.c1 = c1; this.c2 = c2; }
@@ -130,10 +131,10 @@ export class Batch {
     if (++this.n >= MAXQ * 4) this.flush();
   }
   flush() {
-    const gl = this.gl; if (!this.n) return;
+    const gl = this.gl; if (!this.n) return; const q = this.boxes[this.box]; this.box = (this.box + 1) % BOXES;
     gl.useProgram(this.prog.p); gl.uniform2f(this.prog.u.uRes, this.w, this.h); if (this.prog.u.uTime) gl.uniform1f(this.prog.u.uTime, this.time);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.uniform1i(this.prog.u.uTex, 0);
-    gl.bindVertexArray(this.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+    gl.bindVertexArray(q.vao); gl.bindBuffer(gl.ARRAY_BUFFER, q.vbo);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.f, 0, this.n * F);
     gl.drawElements(gl.TRIANGLES, (this.n / 4) * 6, gl.UNSIGNED_SHORT, 0);
     gl.bindVertexArray(null); this.n = 0; this.calls++;
@@ -152,7 +153,7 @@ export class Atlas {
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     this.reset();
   }
-  reset() { this.map = new Map(); this.x = 2; this.y = 2; this.row = 0; this.full = false; }
+  reset() { this.map = new Map(); this.glyphs = new Map(); this.x = 2; this.y = 2; this.row = 0; this.full = false; }
   place(w, h) {
     if (this.x + w + 2 > this.size) { this.x = 2; this.y += this.row + 2; this.row = 0; }
     if (this.y + h + 2 > this.size) { this.full = true; return null; }
@@ -165,16 +166,15 @@ export class Atlas {
   }
   /** 文字列の絵。{u0,v0,u1,v1,w,h,adv,base} 大きさは font の px 基準。 */
   text(s, px, font) {
-    px = Math.max(8, Math.round(px / 4) * 4); const key = font + px + '|' + s; let r = this.map.get(key);
-    if (r) return r;
+    px = Math.max(8, Math.round(px / 4) * 4); let A = this.glyphs.get(font); if (!A) this.glyphs.set(font, (A = [])); const M = (A[px >> 2] ||= new Map()); let r = M.get(s); if (r) return r;
     const cx = this.cx, f = font.includes('%px') ? font.replace('%px', px + 'px') : `${px}px ${font}`; cx.font = f;
     const m = cx.measureText(s || ' '), pad = Math.ceil(px * 0.08) + 2, L = Math.ceil(Math.max(0, m.actualBoundingBoxLeft || 0)), adv = m.width;
     const w = Math.min(this.size - 8, Math.ceil(Math.max(adv, m.actualBoundingBoxRight || 0)) + L + pad * 2), h = Math.ceil(px * 1.28) + pad * 2;
-    const at = this.place(w, h); if (!at) return this.map.get(font + px + '| ') || { u0: 0, v0: 0, u1: 0, v1: 0, w: 0, h: 0, adv: 0, ox: 0, px };
+    const at = this.place(w, h); if (!at) return M.get(' ') || { u0: 0, v0: 0, u1: 0, v1: 0, w: 0, h: 0, adv: 0, ox: 0, px };
     this.cv.width = w; this.cv.height = h; cx.font = f; cx.textBaseline = 'middle'; cx.fillStyle = '#fff'; cx.fillText(s, pad + L, h / 2 + px * 0.04, w - pad * 2);
     this.upload(w, h, at);
     const S = this.size; r = { u0: at[0] / S, v0: at[1] / S, u1: (at[0] + w) / S, v1: (at[1] + h) / S, w, h, adv: Math.min(adv, w), ox: pad + L, px };
-    this.map.set(key, r); return r;
+    M.set(s, r); return r;
   }
   image(key, img) {
     let r = this.map.get(key); if (r) return r;

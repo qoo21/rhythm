@@ -4,6 +4,7 @@ import { flipDir } from '../core/dir.js';
 import { gradient, hasGrad, normG, rgbHex, stopsOf } from '../core/grad.js';
 import { Timing, TPB } from '../core/timing.js';
 import { END_NONE, END_SELF, REV_EV, SPEC_EV, byTime, nextId } from '../spec/model.js';
+import { fitNote, okDirs } from '../spec/flick.js';
 import { chartParts, compileChart, endTick, partAt, pathAt } from '../game/compile.js';
 
 export const BPM = '#bpm', SIG = '#sig';
@@ -24,7 +25,7 @@ export function convertNote(n, a, b) {
   if (a === b) return n; const L = b.stage.lanes, r0 = L / a.stage.lanes, sn = b.stage.snap || 0.01, d = matchType(n.k, a, b, !!n.p);
   const f = (q) => { const w = q.w === 0 ? 0 : Math.min(L, Math.max(sn, Math.round((q.w * r0) / sn) * sn)); return { ...q, w: fix(w, 3), x: fix(clamp(Math.round((q.x * r0) / sn) * sn, 0, L - w), 3) }; }, o = f(n); o.k = d.id;
   if (n.p && d.long) o.p = n.p.map(f); else { delete o.p; delete o.e; delete o.g; if (d.long) o.p = [{ t: n.t + TPB, x: o.x, w: o.w }]; }
-  for (const k of ['h', 'z']) if (o[k] && o[k] !== END_NONE && o[k] !== END_SELF && !b.notes.some((q) => q.id === o[k])) delete o[k]; if ((o.n || 0) >= b.stage.lines.length) delete o.n; return o;
+  for (const k of ['h', 'z']) if (o[k] && o[k] !== END_NONE && o[k] !== END_SELF && !b.notes.some((q) => q.id === o[k])) delete o[k]; if ((o.n || 0) >= b.stage.lines.length) delete o.n; return fitNote(o, b);
 }
 
 export class EditorCore {
@@ -106,8 +107,10 @@ export class EditorCore {
   make(u, t, t2 = null, u2 = null) {
     const d = this.def(this.type), w = Math.min(this.width, this.lanes), x = this.snapX(u - w / 2, w), n = { k: d.id, t, x, w: w || (d.trig === 'none' ? 0 : this.xsnap || 0.1) }; if (this.line) n.n = this.line; if (this.layer) n.y = this.layer;
     if (d.long) { const e = Math.max(t + Math.max(4, Math.round(TPB / Math.max(1, this.snap || 64))), t2 ?? t + TPB); n.p = [{ t: e, x: u2 == null ? x : this.snapX(u2 - w / 2, w), w }]; const b = this.brush.get(this.spec.id + d.id); if (b?.[0]) n.g = b[0]; if (b?.[1]) n.p[0].g = b[1]; }
-    return n;
+    return fitNote(n, this.spec);
   }
+  /** 仕様で置けない向きのフリックの数。fix なら、いちばん近い置ける向きに直す。 */
+  badDirs(fix) { const L = this.chart.notes.filter((n) => !okDirs(n, this.specAt(n.t))); if (fix && L.length) { const S = new Set(L); this.setNotes(this.chart.notes.map((n) => (S.has(n) ? fitNote(n, this.specAt(n.t)) : n))); } return L.length; }
   shift(n, dt, dx) { const o = { ...n, t: n.t + dt, x: fix(n.x + dx, 3) }; if (n.p) o.p = n.p.map((q) => ({ ...q, t: q.t + dt, x: fix(q.x + dx, 3) })); return o; }
   /** 動かした先が別の仕様の区間なら、そこに合わせて直す。 */
   shiftFit(n, dt, dx) { const m = this.shift(n, dt, dx); return dt && this.segs.length > 1 ? convertNote(m, this.specAt(n.t), this.specAt(m.t)) : m; }
@@ -124,13 +127,13 @@ export class EditorCore {
   /** 選んだノーツの、全部の点の幅を変える。f(今の幅) → 新しい幅。 */
   widen(f, key) { this.mapSel((n) => { const o = this.wide(n, -1, n, f(n.w)); if (n.p) o.p = n.p.map((q, i) => this.wide(n, i, q, f(q.w))); return o; }, key); }
   /** 始点・終点を別のノーツにする。v: ''=種類の設定どおり、'='=種類そのもの、'-'=なし、ほかはノーツ種類の id */
-  setEnd(end, v) { const k = end ? 'z' : 'h'; this.mapSel((n) => { if (!n.p) return n; const o = { ...n }; if (v) o[k] = v; else delete o[k]; const s = this.specAt(n.t).stage.snap || 0.1; if (!this.bare(o, end)) { const q = end ? o.p[o.p.length - 1] : o; if (q.w < s) { const L = this.specAt(n.t).stage.lanes, m = { ...q, w: s, x: clamp(q.x, 0, L - s) }; if (end) o.p = [...o.p.slice(0, -1), m]; else Object.assign(o, { w: m.w, x: m.x }); } } return o; }); }
+  setEnd(end, v) { const k = end ? 'z' : 'h'; this.mapSel((n) => { if (!n.p) return n; const o = { ...n }; if (v) o[k] = v; else delete o[k]; const s = this.specAt(n.t).stage.snap || 0.1; if (!this.bare(o, end)) { const q = end ? o.p[o.p.length - 1] : o; if (q.w < s) { const L = this.specAt(n.t).stage.lanes, m = { ...q, w: s, x: clamp(q.x, 0, L - s) }; if (end) o.p = [...o.p.slice(0, -1), m]; else Object.assign(o, { w: m.w, x: m.x }); } } return fitNote(o, this.specAt(n.t)); }); }
   nudge(dt, dx) { const s = this.selected(); if (s.length) { const [a, b] = this.bound(s, dt, dx); this.mapSel((n) => this.shiftFit(n, a, b), 'nudge'); } if (this.evSel.size && dt) this.moveEvents(dt, 'nudge'); }
   resizeSel(d) {
     const pt = this.sel.size === 1 && this.point(); if (pt && pt.n.p) { const q = this.wide(pt.n, pt.i, pt.q, pt.q.w + d); this.editPoint(pt.n.i, pt.i, { w: q.w, x: q.x }, 'resize'); return; }
     if (!this.sel.size) { this.width = clamp(fix(this.width + d, 3), this.def(this.type).trig === 'none' ? 0 : this.xsnap || 0.1, this.lanes); this.bump(); return; } this.widen((w) => w + d, 'resize'); this.width = this.selected()[0]?.w ?? this.width;
   }
-  mirror() { this.mapSel((n) => { const L = this.specAt(n.t).stage.lanes, f = (q) => ({ ...q, x: fix(L - q.x - q.w, 3) }), o = f(n); if (n.p) o.p = n.p.map(f); for (const k of ['dir', 'hdir']) if (typeof n.v?.[k] === 'number') o.v = { ...o.v, [k]: flipDir(n.v[k]) }; return o; }); }
+  mirror() { this.mapSel((n) => { const L = this.specAt(n.t).stage.lanes, f = (q) => ({ ...q, x: fix(L - q.x - q.w, 3) }), o = f(n); if (n.p) o.p = n.p.map(f); for (const k of ['dir', 'hdir']) if (typeof n.v?.[k] === 'number') o.v = { ...o.v, [k]: flipDir(n.v[k]) }; return fitNote(o, this.specAt(n.t)); }); }
   /** 時間方向に反転。 */
   flipTime() { const s = this.selected(); if (!s.length) return; const a = Math.min(...s.map((n) => n.t)), b = Math.max(...s.map(endTick)), R = (t) => a + b - t; this.mapSel((n) => { if (!n.p) return { ...n, t: R(n.t) }; const pts = [{ t: n.t, x: n.x, w: n.w, e: n.e, g: n.g }, ...n.p].reverse(); const { h, z, g, v, ...m } = n, w = v && { ...v }; if (w && typeof v.hdir === 'number') { w.dir = v.hdir; if (typeof v.dir === 'number') w.hdir = v.dir; else delete w.hdir; } return { ...m, ...(w ? { v: w } : {}), ...(z ? { h: z } : {}), ...(h ? { z: h } : {}), ...(pts[0].g ? { g: pts[0].g } : {}), t: R(pts[0].t), x: pts[0].x, w: pts[0].w, e: pts[1].e, p: pts.slice(1).map((q, i) => ({ t: R(q.t), x: q.x, w: q.w, ...(pts[i + 2]?.e ? { e: pts[i + 2].e } : {}), ...(q.k ? { k: q.k } : {}), ...(q.g ? { g: q.g } : {}) })) }; }); }
   scaleTime(k) { const s = this.selected(); if (!s.length) return; const a = Math.min(...s.map((n) => n.t)), f = (t) => Math.round(a + (t - a) * k); this.mapSel((n) => ({ ...n, t: f(n.t), ...(n.p ? { p: n.p.map((q) => ({ ...q, t: f(q.t) })) } : {}) })); }
@@ -138,18 +141,17 @@ export class EditorCore {
   /** 「選ぶ」中は選んだノーツの種類を変え、それ以外は次に置く種類を変える。 */
   setType(id, conv = this.tool === 'select') { this.type = id; if (!conv) this.sel.clear(); if (this.sel.size) this.kindSel(id); else { const w = this.def(id).w; this.width = Math.min(w, this.lanes); } this.bump(); }
   /** 選んだノーツの種類だけを変える(次に置く種類は変えない)。 */
-  kindSel(id) { const d = this.def(id); this.mapSel((n) => { if (this.specAt(n.t) !== this.spec) return n; const o = { ...n, k: id }; if (d.long && !o.p) o.p = [{ t: n.t + TPB, x: n.x, w: n.w }]; if (!d.long) { delete o.p; delete o.e; delete o.h; delete o.z; delete o.g; if (o.v?.hdir !== undefined) { const { hdir, ...v } = o.v; if (Object.keys(v).length) o.v = v; else delete o.v; } if (o.w < (this.xsnap || 0.1) && d.trig !== 'none') o.w = this.xsnap || 0.1; } return o; }); }
+  kindSel(id) { const d = this.def(id); this.mapSel((n) => { if (this.specAt(n.t) !== this.spec) return n; const o = { ...n, k: id }; if (d.long && !o.p) o.p = [{ t: n.t + TPB, x: n.x, w: n.w }]; if (!d.long) { delete o.p; delete o.e; delete o.h; delete o.z; delete o.g; if (o.v?.hdir !== undefined) { const { hdir, ...v } = o.v; if (Object.keys(v).length) o.v = v; else delete o.v; } if (o.w < (this.xsnap || 0.1) && d.trig !== 'none') o.w = this.xsnap || 0.1; } return fitNote(o, this.spec); }); }
   /** 長いノーツの途中に点を足す。 */
   addPoint(id, t) { const n = this.chart.notes.find((q) => q.i === id); if (!n?.p) return; const e = endTick(n); if (t <= n.t || t >= e || n.p.some((q) => q.t === t)) return; let a = n, r = null; for (const b of n.p) { if (t < b.t) { const k = (t - a.t) / (b.t - a.t); r = { t, x: this.snapX(a.x + (b.x - a.x) * k, a.w), w: fix(a.w + (b.w - a.w) * k, 2), ...(a.e ? { e: a.e } : {}) }; break; } a = b; } if (r) this.replace(id, { ...n, p: [...n.p, r].sort((p, q) => p.t - q.t) }); }
-  /** 中継点を置ける相手を探す。選んでいるノーツ → 指の下の帯 → いちばん近い帯 の順。 */
-  relayTarget(u, t) {
-    let best = null, bd = 1e9; for (const n of this.chart.notes) { if (!n.p || (n.n || 0) !== this.line || !this.free(n) || this.defOf(n).hold === 'mash') continue; const on = this.sel.has(n.i), e = endTick(n); if (t <= n.t || t >= e) { if (!on || t === n.t || t === e) continue; } const q = pathAt(n, clamp(t, n.t, e)), d = Math.max(0, q.x - u, u - q.x - q.w) + (on ? -1000 : 0) + Math.abs(q.x + q.w / 2 - u) * 0.01; if (d < bd) { bd = d; best = n; } } return best;
+  /** 長いノーツ n の途中で、t にいちばん近い「刻み」の時刻。始まりと終わりは含まない。刻みが粗くて入る所が無ければ null。 */
+  insideT(n, t) {
+    const e = endTick(n), q = this.snapT(t); if (q > n.t && q < e) return q; const st = Math.max(1, Math.round(TPB / Math.max(1, this.snap || 64))), dn = q <= n.t;
+    for (let k = 1; k <= 3; k++) { const r = this.snapT(dn ? n.t + st * k : e - st * k); if (r > n.t && r < e) return r; } return null;
   }
-  /** 中継点を足した形を返す。始まりより前・終わりより後なら、そこまで伸ばす。{note, i} */
+  /** 長いノーツ n の途中に中継点を足した形を返す。{note, i} t は途中の時刻、u は点のまん中のレーン。 */
   withRelay(n, t, u, kind = this.rel, w0 = null) {
-    const e = endTick(n), at = pathAt(n, clamp(t, n.t, e)), w = Math.min(this.lanes, w0 ?? at.w), x = kind === 'on' && t > n.t && t < e ? at.x : this.snapX(u - w / 2, w), q = { t, x: fix(x, 3), w: fix(w, 3) };
-    if (t < n.t) { const { e: e0, ...m } = n; return { note: { ...m, ...q, p: [{ t: n.t, x: n.x, w: n.w, ...(e0 ? { e: e0 } : {}) }, ...n.p] }, i: -1 }; }
-    if (t > e) { const { g, ...z } = n.p[n.p.length - 1]; return { note: { ...n, p: [...n.p.slice(0, -1), z, g ? { ...q, g } : q] }, i: n.p.length }; } if (t === n.t || t === e) return { note: n, i: t === e ? n.p.length - 1 : -1 };
+    const at = pathAt(n, t), w = Math.min(this.lanes, w0 ?? at.w), x = kind === 'on' ? at.x : this.snapX(u - w / 2, w), q = { t, x: fix(x, 3), w: fix(w, 3) };
     let a = n; for (const b of n.p) { if (b.k !== 'on' && b.t < t) a = b; } if (kind) q.k = kind; if (kind !== 'on' && a.e) q.e = a.e;
     const p = [...n.p.filter((b) => b.t !== t), q].sort((c, d) => c.t - d.t); return { note: { ...n, p }, i: p.indexOf(q) };
   }
@@ -186,7 +188,7 @@ export class EditorCore {
   cut() { const n = this.copy(); if (n) { this.pt = null; this.removeSel(); } return n; }
   paste(at = this.cursor, flip = false) {
     if (!clip) return 0; const d = this.snapT(at) - clip.t, nl = this.chart.layers.length;
-    const notes = clip.notes.map((n, i) => { const m = this.shift(n, d, 0), sp = this.specAt(m.t), L = sp.stage.lanes, o = { ...convertNote(m, clip.specs[i], sp) }, f = (q) => ({ ...q, x: fix(L - q.x - q.w, 3) }); if (flip) { Object.assign(o, f(o)); if (o.p) o.p = o.p.map(f); } if ((o.y || 0) >= nl) delete o.y; if (!sp.notes.some((q) => q.id === o.k)) o.k = sp.notes[0].id; o.i = nextId(); return o; }), events = clip.events.filter((e) => e.k === REV_EV || (e.k !== SPEC_EV && this.specAt(e.t + d).events.some((q) => q.id === e.k))).map((e) => ({ ...e, t: e.t + d, y: Math.min(e.y, nl - 1), ...(e.k === REV_EV ? { v: { ...e.v, a: e.v.a + d, b: e.v.b + d } } : {}), i: nextId() }));
+    const notes = clip.notes.map((n, i) => { const m = this.shift(n, d, 0), sp = this.specAt(m.t), L = sp.stage.lanes, o = { ...convertNote(m, clip.specs[i], sp) }, f = (q) => ({ ...q, x: fix(L - q.x - q.w, 3) }); if (flip) { Object.assign(o, f(o)); if (o.p) o.p = o.p.map(f); } if ((o.y || 0) >= nl) delete o.y; if (!sp.notes.some((q) => q.id === o.k)) o.k = sp.notes[0].id; o.i = nextId(); return flip ? fitNote(o, sp) : o; }), events = clip.events.filter((e) => e.k === REV_EV || (e.k !== SPEC_EV && this.specAt(e.t + d).events.some((q) => q.id === e.k))).map((e) => ({ ...e, t: e.t + d, y: Math.min(e.y, nl - 1), ...(e.k === REV_EV ? { v: { ...e.v, a: e.v.a + d, b: e.v.b + d } } : {}), i: nextId() }));
     this.sel = new Set(notes.map((n) => n.i)); this.evSel = new Set(events.map((e) => e.i)); this.commit({ ...this.chart, notes: [...this.chart.notes, ...notes].sort(byTime), events: [...this.chart.events, ...events].sort(byTime) }); return notes.length + events.length;
   }
   get hasClip() { return !!clip; }

@@ -5,6 +5,8 @@
 import { clamp, lerp, mod, TAU } from '../core/util.js';
 import { fallD, fallOf, fallV } from '../core/fall.js';
 
+/** レーンの外へ、これだけ(レーン数)はみ出して触っても、端のレーンとみなす */
+const OUT = 2;
 const RAD = Math.PI / 180;
 const mul3 = (a, b) => [
   a[0] * b[0] + a[1] * b[3] + a[2] * b[6], a[0] * b[1] + a[1] * b[4] + a[2] * b[7], a[0] * b[2] + a[1] * b[5] + a[2] * b[8],
@@ -190,7 +192,7 @@ export class Stage {
         const c = Math.floor(X / this.cell + st.cols / 2), r = Math.floor(Y / this.cell + this.rows / 2);
         if (c >= 0 && c < st.cols && r >= 0 && r < this.rows) { const u = r * st.cols + c + 0.5; out.push({ line: i, u0: u, u1: u, d: 0 }); }
       } else {
-        const u = this.ul(X / (this.cross * this.laneMul) + 0.5), dist = Math.abs(Y) * this.sc[i];
+        let u = this.ul(X / (this.cross * this.laneMul) + 0.5); const dist = Math.abs(Y) * this.sc[i]; if (this.M.length === 1) u = u < 0 && u > -OUT ? 0 : u > n && u < n + OUT ? n - 1e-6 : u; // 端のレーンは、外側に少しはみ出して触っても取れる
         if (this.alpha[i] <= 0.01 && this.M.length > 1) continue;
         L.push({ line: i, u0: u, u1: u, d: 0, dist });
       }

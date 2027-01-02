@@ -59,7 +59,7 @@ function Fps({ s }) {
   const [hz, set] = useState(0); useEffect(() => { const f = () => { const v = vs.ok ? vs.hz : 0; set([30, 60, 75, 90, 120, 144, 165, 240].find((q) => Math.abs(q / v - 1) < 0.05) || Math.round(v)); }; f(); const t = setInterval(f, 500); return () => clearInterval(t); }, []);
   const now = hz ? `今は約${hz}回です。` : '測っています…', low = hz && hz < 45 ? '省電力モードを切ると上がります。' : '', msg = s.fps === '60' ? '60回までにして、電池を長もちさせます。' : s.fps !== '120' ? `画面に合わせて描きます。${now}${low}` : hz >= 100 ? '重いときは、画質のほうを下げて120回を守ります。' : G.direct ? `Safariの60回の上限を、別の描き方で越えます(試験的)。120Hzの画面を持つiPhone・iPadで効きます。うまく映らないときは「自動」に戻してください。${low}` : `${now}この画面は、これより多くは描けません。端末やモニターの設定で、書きかえの回数(リフレッシュレート)を上げると120回になります。${low}`;
   return html`<h2>Frame rate</h2><${Row} label="1秒に描く回数(fps)" hint=${msg}><${Seg} label="1秒に描く回数" value=${s.fps} onChange=${(v) => { setting({ fps: v }); applyFps(); }} options=${[['auto', '自動'], ['60', '60'], ['120', '120']]} /><//>
-    <${Row} label="プレイ中に回数を表示する" hint="左上に「120 fps」のように出ます" cls="tight"><${Toggle} label="プレイ中に回数を表示する" value=${s.showFps} onChange=${(v) => setting({ showFps: v })} /><//>`;
+    <${Row} label="プレイ中に回数を表示する" hint="左上に「120 fps　9 ms」のように出ます。右の数字は、この5秒でいちばん長く止まった時間です。遊んでいて反応が悪いときに50を超えるなら、画質を「軽い」にしてみてください" cls="tight"><${Toggle} label="プレイ中に回数を表示する" value=${s.showFps} onChange=${(v) => setting({ showFps: v })} /><//>`;
 }
 
 function Keys() {
